@@ -51,7 +51,7 @@ class ApiConfig {
         'API_URL is not set. Build with --dart-define=API_URL=https://your-server',
       );
     }
-    if (!origin.startsWith('https://')) {
+    if (Uri.tryParse(origin)?.scheme.toLowerCase() != 'https') {
       throw StateError('API_URL must use https:// in release builds (got $origin)');
     }
   }
