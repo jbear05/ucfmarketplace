@@ -99,7 +99,7 @@ const getMyListings = async (req, res) => {
 const getListing = async (req, res) => {
   try {
     const listing = await Listing.findById(req.params.id)
-      .populate('owner', 'name isVerifiedStudent email ratingAvg ratingCount')
+      .populate('owner', 'name isVerifiedStudent ratingAvg ratingCount avatarUrl')
       .lean();
 
     if (!listing) {
@@ -272,16 +272,30 @@ const deleteImage = async (req, res) => {
     }
 
     const { imageUrl } = req.body;
+    if (typeof imageUrl !== 'string' || !imageUrl) {
+      return errorResponse(res, 'imageUrl is required', 400);
+    }
+
+    // Only images that belong to THIS listing can be removed — otherwise an
+    // owner of any listing could destroy another listing's photos by URL.
+    if (!listing.images.includes(imageUrl)) {
+      return errorResponse(res, 'Image not found on this listing', 404);
+    }
+
     if (listing.images.length <= 1) {
       return errorResponse(res, 'Cannot remove the last image', 400);
     }
 
-    // Delete from Cloudinary
-    const publicId = imageUrl.split('/').pop().split('.')[0];
-    await cloudinary.uploader.destroy(`knightmarket/listings/${publicId}`);
-
     listing.images = listing.images.filter((img) => img !== imageUrl);
     await listing.save();
+
+    // Delete from Cloudinary after the listing no longer references it
+    try {
+      const publicId = imageUrl.split('/').pop().split('.')[0];
+      await cloudinary.uploader.destroy(`knightmarket/listings/${publicId}`);
+    } catch (err) {
+      console.error('Cloudinary delete failed:', err.message);
+    }
 
     return successResponse(res, { images: listing.images }, 'Image removed');
   } catch (err) {
