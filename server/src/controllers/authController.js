@@ -291,6 +291,9 @@ const resetPassword = async (req, res) => {
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
+    // Drop live chat connections opened with the old tokens too
+    req.app.get('io')?.in(`user:${user._id}`).disconnectSockets(true);
+
     if (wantsHtml(req)) {
       return res.send(renderMessagePage({
         heading: 'Password reset! 🎉',
