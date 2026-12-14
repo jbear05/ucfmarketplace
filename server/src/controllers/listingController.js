@@ -25,10 +25,13 @@ const buildSort = (sortBy) => {
 // ── GET /api/listings ─────────────────────────────────────────────────────────
 const getListings = async (req, res) => {
   try {
-    const { page = 1, limit = 12, sortBy, lat, lng } = req.query;
+    const { sortBy, lat, lng } = req.query;
+    // Clamp paging so one request can't pull the whole collection
+    const page  = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 12));
 
     const filter = buildListingFilter(req.query);
-    const skip   = (parseInt(page) - 1) * parseInt(limit);
+    const skip   = (page - 1) * limit;
     const total  = await Listing.countDocuments(filter);
 
     // "Closest to me" — $near returns results ordered by distance, so it
@@ -48,7 +51,7 @@ const getListings = async (req, res) => {
 
     const listings = await query
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(limit)
       .populate('owner', 'name isVerifiedStudent ratingAvg ratingCount avatarUrl')
       .lean();
 
@@ -71,9 +74,9 @@ const getListings = async (req, res) => {
       listings: listingsWithMeta,
       pagination: {
         total,
-        page:       parseInt(page),
-        limit:      parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
       },
     });
   } catch (err) {
