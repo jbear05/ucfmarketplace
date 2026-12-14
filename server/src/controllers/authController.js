@@ -185,7 +185,7 @@ const updateMe = async (req, res) => {
     if (name && name.trim()) updates.name = name.trim();
     if (classYear !== undefined) updates.classYear = String(classYear).trim();
     if (emailPriceDrop !== undefined) updates.emailPriceDrop = emailPriceDrop === true || emailPriceDrop === 'true';
-    const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).populate('favorites');
+    const user = await User.findByIdAndUpdate(req.user._id, updates, { returnDocument: 'after' }).populate('favorites');
     return successResponse(res, { user: user.toPublicProfile() });
   } catch (err) {
     return errorResponse(res, err.message);
@@ -200,7 +200,7 @@ const uploadMyAvatar = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.user._id,
       { avatarUrl: req.file.path, hasSeenPhotoPrompt: true },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('favorites');
     return successResponse(res, { user: user.toPublicProfile() }, 'Profile photo updated');
   } catch (err) {
