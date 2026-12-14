@@ -141,4 +141,10 @@ const start = async () => {
   });
 };
 
-start();
+// Only start listening when run directly (`node src/server.js`). Tests
+// require this file to get the app without opening a port or a DB connection.
+if (require.main === module) {
+  start();
+}
+
+module.exports = { app, server, io };

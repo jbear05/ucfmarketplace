@@ -266,6 +266,16 @@ cp .env.example .env   # fill in MongoDB/Cloudinary/Resend credentials
 npm run dev
 ```
 
+**Backend tests**
+```bash
+cd server
+npm test   # Jest + supertest against an in-memory MongoDB, no .env needed
+```
+Email and Cloudinary are mocked, so tests never send mail or upload images. Tests for known
+security bugs are written but skipped (`it.skip`, each with a note) until the fixes land.
+CI (`.github/workflows/ci.yml`) runs these plus `flutter analyze` and `flutter test` on every
+pull request.
+
 **Mobile app**
 ```bash
 cd mobile
@@ -298,8 +308,8 @@ release:
 - [ ] Public reviews screen — the ratings API already returns a user's full review history;
   there's just no dedicated screen surfacing it yet (today only the aggregate score/count shows)
 - [ ] Push notifications for new messages when the app isn't open
-- [ ] Automated test coverage — Jest is wired up on the backend but no test suite exists yet
-  beyond the placeholder
+- [ ] Automated test coverage — the backend has API tests for auth, listings and chat; the
+  mobile app still has only a placeholder test
 
 **Operational**
 - [ ] Replace the shared demo password (`Hero12345` across 5 seed accounts) and remove or
