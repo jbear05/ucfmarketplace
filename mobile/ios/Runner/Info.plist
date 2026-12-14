@@ -74,8 +74,9 @@
 	<string>KnightMarket uses the camera so you can take photos of items you're selling.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- Lets debug builds reach a dev server on the local network over
-		     http. All other traffic must be HTTPS. -->
+		<!-- Allows plain http only to local-network hosts (LAN IPs, .local),
+		     so debug builds can reach a dev server. Applies to every build;
+		     release builds still only talk to the https API_URL. -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
