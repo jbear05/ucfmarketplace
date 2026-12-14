@@ -20,7 +20,7 @@ const createUser = async (overrides = {}) => {
     agreedToRulesAt: new Date(),
     ...overrides,
   });
-  return { user, token: generateToken(user._id) };
+  return { user, token: generateToken(user) };
 };
 
 const createListing = async (owner, overrides = {}) =>

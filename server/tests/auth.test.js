@@ -245,7 +245,9 @@ describe('password reset', () => {
     const payload = '"><img src=x onerror=alert(1)>';
     const res = await request(app).get(`/api/auth/reset-password/${encodeURIComponent(payload)}`);
     expect(res.status).toBe(200);
-    expect(res.text).not.toContain('<img src=x onerror=alert(1)>');
+    // Neither the tag nor the quote that breaks out of the attribute may appear raw
+    expect(res.text).not.toContain('<img');
+    expect(res.text).not.toContain('"><');
   });
 
   // Regression test: a token issued before a password reset used to keep working.

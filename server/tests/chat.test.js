@@ -56,7 +56,8 @@ describe('thread permissions', () => {
 
     const res = await request(app).get(`/api/threads/${thread._id}/messages`).set(auth(buyerToken));
     expect(res.status).toBe(200);
-    expect(res.body.data.messages.map((m) => m.body)).toEqual(['Is this still available?', 'Yes it is']);
+    // Sorted: two messages can share a createdAt millisecond
+    expect(res.body.data.messages.map((m) => m.body).sort()).toEqual(['Is this still available?', 'Yes it is']);
   });
 
   it('keeps outsiders from reading or writing', async () => {
