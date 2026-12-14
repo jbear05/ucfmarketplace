@@ -71,6 +71,34 @@ const resetPasswordRules = [
     .matches(/\d/).withMessage('Password must contain at least one number'),
 ];
 
+const deleteAccountRules = [
+  body('password').notEmpty().withMessage('Enter your password to delete your account'),
+];
+
+// ── Report validation rules ───────────────────────────────────────────────────
+
+const reportRules = [
+  body('targetType')
+    .isIn(['listing', 'user']).withMessage('You can report a listing or a user'),
+  body('targetId')
+    .isMongoId().withMessage('Nothing to report'),
+  body('reason')
+    .isIn(require('../models/Report').REASONS).withMessage('Choose a reason'),
+  body('details')
+    .optional({ checkFalsy: true })
+    .isString().trim()
+    .isLength({ max: 1000 }).withMessage('Details cannot exceed 1000 characters'),
+];
+
+const reportStatusRules = [
+  body('status')
+    .isIn(['open', 'resolved', 'dismissed']).withMessage('Status must be open, resolved, or dismissed'),
+  body('adminNote')
+    .optional({ checkFalsy: true })
+    .isString().trim()
+    .isLength({ max: 1000 }).withMessage('Note cannot exceed 1000 characters'),
+];
+
 // ── Listing validation rules ──────────────────────────────────────────────────
 
 const CATEGORIES = ['Textbooks', 'Electronics', 'Furniture', 'Clothing', 'Dorm & Home', 'Tickets & Events', 'Vehicles', 'Other'];
@@ -170,4 +198,7 @@ module.exports = {
   meetupRules,
   savedSearchRules,
   rateRules,
+  deleteAccountRules,
+  reportRules,
+  reportStatusRules,
 };

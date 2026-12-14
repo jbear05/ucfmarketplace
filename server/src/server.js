@@ -23,6 +23,7 @@ const adminRoutes        = require('./routes/admin');
 const ratingRoutes       = require('./routes/ratings');
 const userRoutes         = require('./routes/users');
 const savedSearchRoutes  = require('./routes/savedSearches');
+const reportRoutes       = require('./routes/reports');
 
 // ── App setup ─────────────────────────────────────────────────────────────────
 const app    = express();
@@ -163,6 +164,7 @@ app.use('/api/admin',        adminRoutes);
 app.use('/api/ratings',      ratingRoutes);
 app.use('/api/users',        userRoutes);
 app.use('/api/saved-searches', savedSearchRoutes);
+app.use('/api/reports',      reportRoutes);
 
 // Health check — for Railway deployment monitoring
 app.get('/health', (_req, res) => {

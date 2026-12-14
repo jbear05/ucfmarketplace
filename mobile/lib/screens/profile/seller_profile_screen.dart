@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../models/listing.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/listings_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_messenger.dart';
 import '../../widgets/listing_card.dart';
+import '../../widgets/moderation.dart';
 import '../../widgets/star_rating.dart';
 
 class SellerProfileScreen extends StatefulWidget {
@@ -71,10 +74,56 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
     final ratingAvg         = (p['ratingAvg'] ?? 0).toDouble();
     final ratingCount       = p['ratingCount'] ?? 0;
     final createdAt         = DateTime.tryParse(p['createdAt'] ?? '');
+    final isBlocked         = p['isBlocked'] == true;
+    final auth              = context.read<AuthProvider>();
+    final canModerate       = auth.isAuthenticated && auth.user?.id != widget.userId;
 
     return Scaffold(
       backgroundColor: AppTheme.bgDark,
-      appBar: AppBar(title: Text(name)),
+      appBar: AppBar(
+        title: Text(name),
+        actions: [
+          if (canModerate)
+            PopupMenuButton<String>(
+              icon: Icon(Icons.more_vert_rounded, color: AppTheme.textPrimary),
+              onSelected: (val) async {
+                if (val == 'report') {
+                  showReportSheet(context, targetType: 'user', targetId: widget.userId);
+                } else if (val == 'block') {
+                  final ok = await confirmBlockUser(context, userId: widget.userId, name: name);
+                  if (ok && context.mounted) {
+                    context.read<ListingsProvider>().fetchListings(reset: true);
+                    _load();
+                  }
+                } else if (val == 'unblock') {
+                  final ok = await unblockUser(context, userId: widget.userId, name: name);
+                  if (ok && context.mounted) {
+                    context.read<ListingsProvider>().fetchListings(reset: true);
+                    _load();
+                  }
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'report',
+                  child: Row(children: [
+                    Icon(Icons.flag_outlined, size: 18, color: AppTheme.warning),
+                    const SizedBox(width: 10),
+                    const Text('Report user'),
+                  ]),
+                ),
+                PopupMenuItem(
+                  value: isBlocked ? 'unblock' : 'block',
+                  child: Row(children: [
+                    Icon(Icons.block_rounded, size: 18, color: AppTheme.error),
+                    const SizedBox(width: 10),
+                    Text(isBlocked ? 'Unblock user' : 'Block user'),
+                  ]),
+                ),
+              ],
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

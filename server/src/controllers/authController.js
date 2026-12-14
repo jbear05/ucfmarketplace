@@ -6,6 +6,7 @@ const {
   sendVerificationEmail,
   sendPasswordResetEmail,
 } = require('../utils/email');
+const { deleteUserAccount } = require('../utils/accountCleanup');
 const { renderMessagePage, renderResetPasswordForm } = require('../utils/htmlPage');
 
 // Verification/reset links are tapped straight from an email in a browser —
@@ -336,7 +337,32 @@ const resendVerification = async (req, res) => {
   }
 };
 
+// ── DELETE /api/auth/me ───────────────────────────────────────────────────────
+// In-app account deletion (App Store 5.1.1(v) / Google Play requirement).
+// Requires the current password, then permanently removes the account and
+// everything tied to it — see utils/accountCleanup.js.
+const deleteMe = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('+passwordHash');
+    if (!user) return errorResponse(res, 'User not found', 404);
+
+    if (user.role === 'admin') {
+      return errorResponse(res, 'Admin accounts must be removed by another admin', 403);
+    }
+
+    const isMatch = await user.comparePassword(req.body.password || '');
+    // 400, not 401: the session is fine, and the app signs out on any 401
+    if (!isMatch) return errorResponse(res, 'Incorrect password', 400);
+
+    await deleteUserAccount(user._id);
+    return successResponse(res, null, 'Your account and all of its data have been deleted.');
+  } catch (err) {
+    return errorResponse(res, err.message);
+  }
+};
+
 module.exports = {
+  deleteMe,
   updateMe,
   uploadMyAvatar,
   markPhotoPromptSeen,

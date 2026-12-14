@@ -84,6 +84,15 @@ const userSchema = new mongoose.Schema(
       },
     ],
 
+    // Users this person blocked — hides their listings, stops new
+    // conversations, and blocks every existing thread between the two
+    blockedUsers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref:  'User',
+      },
+    ],
+
     // Admin can block an account entirely
     isBlocked: {
       type:    Boolean,

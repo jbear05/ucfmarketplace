@@ -9,6 +9,7 @@ import '../../models/thread.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
 import '../map/meetup_picker_screen.dart';
+import '../../widgets/moderation.dart';
 import '../../widgets/star_rating.dart';
 
 class ChatThreadScreen extends StatefulWidget {
@@ -253,6 +254,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           PopupMenuButton<String>(
             icon: Icon(Icons.more_vert_rounded, color: AppTheme.textPrimary),
             onSelected: (val) async {
+              if (val == 'report') {
+                showReportSheet(context, targetType: 'user', targetId: other.id);
+                return;
+              }
+              if (val == 'block_user') {
+                final blocked = await confirmBlockUser(context, userId: other.id, name: other.name);
+                if (blocked) await chat.fetchThreads(); // picks up the thread's blocked state
+                return;
+              }
               if (val == 'meetup') {
                 _arrangeMeetup();
               }
@@ -315,6 +325,25 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   Text(isBlocked ? 'Unblock conversation' : 'Block conversation'),
                 ]),
               ),
+              // Not in the Contact Admin support thread (no listing)
+              if (liveThread.listingSnapshot != null && other.id.isNotEmpty && other.id != userId) ...[
+                PopupMenuItem(
+                  value: 'report',
+                  child: Row(children: [
+                    Icon(Icons.flag_outlined, size: 18, color: AppTheme.warning),
+                    const SizedBox(width: 10),
+                    Text('Report ${other.name}'),
+                  ]),
+                ),
+                PopupMenuItem(
+                  value: 'block_user',
+                  child: Row(children: [
+                    Icon(Icons.person_off_rounded, size: 18, color: AppTheme.error),
+                    const SizedBox(width: 10),
+                    Text('Block ${other.name}'),
+                  ]),
+                ),
+              ],
               PopupMenuItem(
                 value: 'delete',
                 child: Row(children: [

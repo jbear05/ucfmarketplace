@@ -57,7 +57,7 @@ const sendPriceDropAlerts = async () => {
  */
 const sendSavedSearchAlerts = async () => {
   const runAt    = new Date();
-  const searches = await SavedSearch.find().populate('user', 'name email emailPriceDrop isBlocked');
+  const searches = await SavedSearch.find().populate('user', 'name email emailPriceDrop isBlocked blockedUsers');
 
   for (const search of searches) {
     const user = search.user;
@@ -65,7 +65,8 @@ const sendSavedSearchAlerts = async () => {
       const filter = {
         ...buildListingFilter(search.toObject().filters || {}),
         createdAt: { $gt: search.lastNotifiedAt, $lte: runAt },
-        owner:     { $ne: user._id },
+        // Never their own listings, nor ones from users they blocked
+        owner:     { $nin: [user._id, ...(user.blockedUsers || [])] },
       };
       const matches = await Listing.find(filter)
         .sort({ createdAt: -1 })

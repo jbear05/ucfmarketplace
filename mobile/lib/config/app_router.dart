@@ -19,6 +19,7 @@ import '../screens/admin/admin_dashboard_screen.dart';
 import '../screens/legal/community_rules_screen.dart';
 import '../screens/profile/seller_profile_screen.dart';
 import '../screens/profile/settings_screen.dart';
+import '../screens/profile/blocked_users_screen.dart';
 import '../screens/profile/photo_prompt_screen.dart';
 import '../widgets/main_shell.dart';
 
@@ -61,6 +62,7 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
       builder: (c, s) => SellerProfileScreen(userId: s.pathParameters['id']!),
     ),
     GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
+    GoRoute(path: '/settings/blocked', builder: (c, s) => const BlockedUsersScreen()),
     GoRoute(
       path: '/photo-prompt',
       builder: (c, s) => PhotoPromptScreen(continueTo: s.extra as String? ?? '/'),

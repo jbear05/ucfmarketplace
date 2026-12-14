@@ -5,10 +5,12 @@ const { checkObjectId } = require('../middleware/validateId');
 // Malformed IDs get a 400 instead of a CastError 500
 router.param('id', checkObjectId);
 const { protect, adminOnly } = require('../middleware/auth');
+const { reportStatusRules, validate } = require('../middleware/validate');
 const {
   getUsers, updateUser, deleteUser,
   getAllListings, reactivateListing, adminDeleteListing, toggleBoost,
   getAllThreads,
+  getReports, updateReport,
   getStats,
 } = require('../controllers/adminController');
 
@@ -30,5 +32,9 @@ router.delete('/listings/:id',          adminDeleteListing);
 
 // Threads (moderation)
 router.get('/threads',                  getAllThreads);
+
+// Reports (moderation)
+router.get(  '/reports',               getReports);
+router.patch('/reports/:id',           reportStatusRules, validate, updateReport);
 
 module.exports = router;

@@ -2,6 +2,9 @@ const User    = require('../models/User');
 const Listing = require('../models/Listing');
 const Thread  = require('../models/Thread');
 const Message = require('../models/Message');
+const Report  = require('../models/Report');
+const { deleteUserAccount } = require('../utils/accountCleanup');
+const { destroyImages }     = require('../utils/cloudinaryAssets');
 const { successResponse, errorResponse } = require('../utils/response');
 
 // Admin search box text is matched literally, not as a regex pattern
@@ -80,12 +83,11 @@ const deleteUser = async (req, res) => {
       return errorResponse(res, 'Admin accounts cannot be deleted', 403);
     }
 
-    await target.deleteOne();
+    // Same full cleanup as in-app self-deletion: listings, images, threads,
+    // messages, ratings, saved searches, reports filed, block-list entries
+    await deleteUserAccount(target._id);
 
-    // Cascade: set their listings to offMarket
-    await Listing.updateMany({ owner: req.params.id }, { status: 'offMarket' });
-
-    return successResponse(res, null, 'User deleted');
+    return successResponse(res, null, 'User and all of their data deleted');
   } catch (err) {
     return errorResponse(res, err.message);
   }
@@ -175,6 +177,8 @@ const adminDeleteListing = async (req, res) => {
   try {
     const listing = await Listing.findByIdAndDelete(req.params.id);
     if (!listing) return errorResponse(res, 'Listing not found', 404);
+    await destroyImages(listing.images);
+    await Thread.updateMany({ listing: listing._id }, { 'listingSnapshot.status': 'offMarket' });
     await User.updateMany({ favorites: listing._id }, { $pull: { favorites: listing._id } });
     return successResponse(res, null, 'Listing permanently deleted');
   } catch (err) {
@@ -205,6 +209,59 @@ const getAllThreads = async (req, res) => {
   }
 };
 
+// ── Reports (moderation) ──────────────────────────────────────────────────────
+
+// GET /api/admin/reports?status=open
+const getReports = async (req, res) => {
+  try {
+    const { status } = req.query;
+    const page  = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
+    const filter = {};
+    if (['open', 'resolved', 'dismissed'].includes(status)) filter.status = status;
+
+    const skip  = (page - 1) * limit;
+    const total = await Report.countDocuments(filter);
+    const reports = await Report.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('reporter',     'name email')
+      .populate('reportedUser', 'name email isBlocked')
+      .populate('listing',      'title status images');
+
+    return successResponse(res, {
+      reports,
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (err) {
+    return errorResponse(res, err.message);
+  }
+};
+
+// PATCH /api/admin/reports/:id   { status, adminNote? }
+const updateReport = async (req, res) => {
+  try {
+    const report = await Report.findById(req.params.id);
+    if (!report) return errorResponse(res, 'Report not found', 404);
+
+    report.status = req.body.status;
+    if (req.body.adminNote !== undefined) report.adminNote = req.body.adminNote;
+    if (report.status === 'open') {
+      report.resolvedBy = undefined;
+      report.resolvedAt = undefined;
+    } else {
+      report.resolvedBy = req.user._id;
+      report.resolvedAt = new Date();
+    }
+    await report.save();
+
+    return successResponse(res, { report }, 'Report updated');
+  } catch (err) {
+    return errorResponse(res, err.message);
+  }
+};
+
 // ── GET /api/admin/stats ───────────────────────────────────────────────────────
 const getStats = async (req, res) => {
   try {
@@ -213,7 +270,7 @@ const getStats = async (req, res) => {
     const [
       totalUsers, verifiedStudents, blockedUsers, activeLast7Days, newLast7Days,
       totalListings, activeListings, pendingListings, soldListings, boostedListings,
-      totalThreads, totalMessages,
+      totalThreads, totalMessages, openReports,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ isVerifiedStudent: true }),
@@ -227,6 +284,7 @@ const getStats = async (req, res) => {
       Listing.countDocuments({ boostedUntil: { $gt: new Date() } }),
       Thread.countDocuments(),
       Message.countDocuments(),
+      Report.countDocuments({ status: 'open' }),
     ]);
 
     return successResponse(res, {
@@ -248,6 +306,9 @@ const getStats = async (req, res) => {
         threads: totalThreads,
         messages: totalMessages,
       },
+      reports: {
+        open: openReports,
+      },
     });
   } catch (err) {
     return errorResponse(res, err.message);
@@ -258,5 +319,6 @@ module.exports = {
   getUsers, updateUser, deleteUser,
   getAllListings, reactivateListing, adminDeleteListing, toggleBoost,
   getAllThreads,
+  getReports, updateReport,
   getStats,
 };
