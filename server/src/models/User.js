@@ -38,6 +38,11 @@ const userSchema = new mongoose.Schema(
       type:   String,
       select: false,
     },
+    // Verification links expire 24h after they're sent (null = legacy token)
+    emailConfirmExpiry: {
+      type:   Date,
+      select: false,
+    },
 
     // Password reset
     passwordResetToken: {
@@ -47,6 +52,13 @@ const userSchema = new mongoose.Schema(
     passwordResetExpiry: {
       type:   Date,
       select: false,
+    },
+
+    // Bumped on every password reset. Each login token carries the version it
+    // was issued with, so bumping this signs the user out everywhere.
+    tokenVersion: {
+      type:    Number,
+      default: 0,
     },
 
     // Role — only admin can be set manually or via ADMIN_EMAIL env
@@ -133,12 +145,12 @@ const userSchema = new mongoose.Schema(
 
 
 // ── Pre-save hook: hash password before saving ────────────────────────────────
-userSchema.pre('save', async function (next) {
+// (Mongoose 9 no longer passes next() to pre hooks — async function instead)
+userSchema.pre('save', async function () {
   // Only hash if password field was modified (avoids re-hashing on other updates)
-  if (!this.isModified('passwordHash')) return next();
+  if (!this.isModified('passwordHash')) return;
   const salt       = await bcrypt.genSalt(12);
   this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
-  next();
 });
 
 // ── Instance method: compare password ────────────────────────────────────────

@@ -1,4 +1,6 @@
 const { Resend } = require('resend');
+// Names, listing titles and search names are user-written — escape them in HTML
+const { escapeHtml } = require('./escapeHtml');
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const FROM   = process.env.EMAIL_FROM || 'KnightMarket <onboarding@resend.dev>';
@@ -12,14 +14,14 @@ const GOLD  = '#D4AF37';
 const BLACK = '#0A0A0B';
 
 const sendVerificationEmail = async (to, name, token) => {
-  const link = `${SERVER_URL}/api/auth/verify/${token}`;
+  const link = `${SERVER_URL}/api/auth/verify/${encodeURIComponent(token)}`;
   await resend.emails.send({
     from:    FROM,
     to,
     subject: 'Verify your KnightMarket account',
     html: `
       <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:32px;background:${BLACK};">
-        <h2 style="color:${GOLD};">Welcome to KnightMarket, ${name}! 🛍️</h2>
+        <h2 style="color:${GOLD};">Welcome to KnightMarket, ${escapeHtml(name)}! 🛍️</h2>
         <p style="color:#ccc;line-height:1.6;">
           You're one step away from buying and selling with fellow students near campus.
           Click the button below to verify your email address.
@@ -41,7 +43,7 @@ const sendVerificationEmail = async (to, name, token) => {
 };
 
 const sendPasswordResetEmail = async (to, name, token) => {
-  const link = `${SERVER_URL}/api/auth/reset-password/${token}`;
+  const link = `${SERVER_URL}/api/auth/reset-password/${encodeURIComponent(token)}`;
   await resend.emails.send({
     from:    FROM,
     to,
@@ -50,7 +52,7 @@ const sendPasswordResetEmail = async (to, name, token) => {
       <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:32px;background:${BLACK};">
         <h2 style="color:${GOLD};">Password Reset Request</h2>
         <p style="color:#ccc;line-height:1.6;">
-          Hi ${name}, we received a request to reset your password.
+          Hi ${escapeHtml(name)}, we received a request to reset your password.
           Click below to set a new one. This link expires in <strong>1 hour</strong>.
         </p>
         <a href="${link}"
@@ -77,7 +79,7 @@ const sendListingExpiredEmail = async (to, name, listingTitle) => {
       <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:32px;background:${BLACK};">
         <h2 style="color:${GOLD};">Your listing has gone off market</h2>
         <p style="color:#ccc;line-height:1.6;">
-          Hi ${name}, your listing <strong>"${listingTitle}"</strong> has been active for 90 days
+          Hi ${escapeHtml(name)}, your listing <strong>"${escapeHtml(listingTitle)}"</strong> has been active for 90 days
           and has automatically moved to <em>Off Market</em> status.
         </p>
         <p style="color:#ccc;line-height:1.6;">
@@ -94,10 +96,6 @@ const sendListingExpiredEmail = async (to, name, listingTitle) => {
   });
 };
 
-// Listing titles and search names are user-written — escape before putting them in HTML
-const escapeHtml = (s) => String(s)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const formatPrice = (n) => `$${Number(n).toFixed(2).replace(/\.00$/, '')}`;
 
