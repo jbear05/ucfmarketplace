@@ -1,10 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-// Your Mac's LAN address — works over WiFi as long as the phone and Mac
-// are on the same network. Update this if your Mac's IP changes (check with
-// `ipconfig getifaddr en0`).
-const String _baseUrl = 'http://192.168.86.243:5000/api';
+import '../config/api_config.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -15,7 +11,7 @@ class ApiService {
     webOptions: WebOptions(dbName: 'knightmarket', publicKey: 'knightmarket_key'),
   );
   late final Dio _dio = Dio(BaseOptions(
-    baseUrl: _baseUrl,
+    baseUrl: ApiConfig.apiBaseUrl,
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
   ))..interceptors.add(InterceptorsWrapper(

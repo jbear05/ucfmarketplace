@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'config/api_config.dart';
 import 'config/app_theme.dart';
 import 'config/app_router.dart';
 import 'providers/auth_provider.dart';
@@ -8,6 +9,7 @@ import 'providers/chat_provider.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  ApiConfig.ensureValid();
   runApp(const KnightMarketApp());
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
+import '../config/api_config.dart';
 import '../models/thread.dart';
 import '../models/message.dart';
 import '../services/api_service.dart';
@@ -213,7 +214,7 @@ class ChatProvider extends ChangeNotifier {
 
   String? _connectedUserId;
 
-  void initSocketListeners({String? userId}) {
+  Future<void> initSocketListeners({String? userId}) async {
     // Already connected as this exact user — nothing to do.
     if (_socket != null && _connectedUserId == userId) return;
     // Connected as a DIFFERENT user (e.g. switched accounts without
@@ -222,10 +223,24 @@ class ChatProvider extends ChangeNotifier {
     if (_socket != null) disconnectSocket();
 
     _connectedUserId = userId;
-    const baseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://192.168.86.243:5000');
-    _socket = IO.io(baseUrl, <String, dynamic>{
+    // The server authenticates the socket with the same JWT the REST calls
+    // use (handshake `auth.token`). userId is kept only for older servers.
+    final token = await _api.getToken();
+    if (token == null) {
+      _connectedUserId = null;
+      return;
+    }
+    // Another call may have connected while we awaited the token.
+    if (_socket != null) return;
+    _socket = IO.io(ApiConfig.origin, <String, dynamic>{
       'transports': ['websocket'],
-      'auth': {'userId': userId},
+      // A fresh connection per login, so a new token is actually sent
+      // instead of reusing the cached manager from the previous account.
+      'forceNew': true,
+      'auth': {'token': token, 'userId': userId},
+    });
+    _socket!.on('connect_error', (err) {
+      debugPrint('Chat socket connect_error: $err');
     });
     _socket!.on('newMessage', (data) {
       final threadId = data['threadId'] as String;
@@ -255,7 +270,7 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void disconnectSocket() {
-    _socket?.disconnect();
+    _socket?.dispose();
     _socket = null;
     _connectedUserId = null;
     // Clear cached chat state — it belongs to whichever account was
