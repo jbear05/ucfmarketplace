@@ -42,6 +42,7 @@ class _KnightMarketAppState extends State<KnightMarketApp> {
     ApiService().onUnauthorized = () {
       if (!_auth.isAuthenticated) return;
       _chat.disconnectSocket();
+      _listings.clearAccountData();
       _auth.handleSessionExpired();
       _router.go('/login');
     };

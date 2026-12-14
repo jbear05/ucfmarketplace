@@ -29,12 +29,22 @@ class ApiService {
       handler.next(options);
     },
     onError: (error, handler) async {
-      final sentToken = error.requestOptions.headers.containsKey('Authorization');
-      if (error.response?.statusCode == 401 && sentToken) {
-        await clearToken();
-        onUnauthorized?.call();
+      try {
+        final sent = error.requestOptions.headers['Authorization'];
+        if (error.response?.statusCode == 401 && sent != null) {
+          // Only sign out if the rejected token is still the stored one. A
+          // slow request made with an old token must not wipe a new login.
+          final current = await _storage.read(key: 'token');
+          if (current != null && sent == 'Bearer $current') {
+            await clearToken();
+            onUnauthorized?.call();
+          }
+        }
+      } catch (e) {
+        debugPrint('401 handling failed: $e');
+      } finally {
+        handler.next(error);
       }
-      handler.next(error);
     },
   ));
 

@@ -132,6 +132,15 @@ class ListingsProvider extends ChangeNotifier {
     }
   }
 
+  /// Drops data that belongs to the signed-in account (on logout or an
+  /// expired session) so the next account never sees it.
+  void clearAccountData() {
+    _myListings = [];
+    _favorites = [];
+    _savedSearches = [];
+    notifyListeners();
+  }
+
   Future<void> fetchMyListings() async {
     _isLoading = true;
     notifyListeners();
@@ -172,7 +181,8 @@ class ListingsProvider extends ChangeNotifier {
       _mapListings = (res.data['data']['pins'] as List).map((e) => Listing.fromJson(e)).toList();
       notifyListeners();
     } catch (e) {
-      reportError(e, 'Could not load the map');
+      // Also runs in the background on Explore filter changes, so log only.
+      debugPrint('Could not load map pins: $e');
     }
   }
 

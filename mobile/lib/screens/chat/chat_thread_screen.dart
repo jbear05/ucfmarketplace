@@ -194,6 +194,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final msg =
         await context.read<ChatProvider>().sendMessage(widget.threadId, text);
 
+    // A 401 during the send signs the user out and leaves this screen.
+    if (!mounted) return;
     setState(() => _isSending = false);
 
     if (msg != null) {

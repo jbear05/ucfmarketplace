@@ -31,6 +31,7 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
     try {
       final res = await _api.get('/users/${widget.userId}');
       final data = res.data['data'];
+      if (!mounted) return;
       setState(() {
         _profile  = data['profile'];
         _listings = (data['listings'] as List).map((e) => Listing.fromJson(e)).toList();
