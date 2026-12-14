@@ -198,6 +198,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
 
     if (msg != null) {
       _scrollToBottom();
+    } else if (mounted && _messageController.text.isEmpty) {
+      // Put the text back so a failed send doesn't lose what they typed.
+      _messageController.text = text;
     }
   }
 

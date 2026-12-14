@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../config/api_config.dart';
 
@@ -6,6 +7,11 @@ class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal();
+
+  /// Called once when a signed-in request comes back 401 (token expired,
+  /// revoked by a password reset, or the account was blocked). main.dart
+  /// wires this to sign the user out and send them to the login screen.
+  VoidCallback? onUnauthorized;
 
   final _storage = const FlutterSecureStorage(
     webOptions: WebOptions(dbName: 'knightmarket', publicKey: 'knightmarket_key'),
@@ -21,6 +27,14 @@ class ApiService {
         options.headers['Authorization'] = 'Bearer $token';
       }
       handler.next(options);
+    },
+    onError: (error, handler) async {
+      final sentToken = error.requestOptions.headers.containsKey('Authorization');
+      if (error.response?.statusCode == 401 && sentToken) {
+        await clearToken();
+        onUnauthorized?.call();
+      }
+      handler.next(error);
     },
   ));
 

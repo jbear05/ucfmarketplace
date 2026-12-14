@@ -5,6 +5,7 @@ import '../models/listing.dart';
 import '../models/listing_filters.dart';
 import '../models/saved_search.dart';
 import '../services/api_service.dart';
+import '../services/app_messenger.dart';
 
 class ListingsProvider extends ChangeNotifier {
   final _api = ApiService();
@@ -123,7 +124,10 @@ class ListingsProvider extends ChangeNotifier {
     try {
       final res = await _api.get('/listings/$id');
       return Listing.fromJson(res.data['data']);
-    } catch (_) {
+    } catch (e) {
+      // 404 = deleted listing; the caller shows "not found". Report the rest.
+      if (e is DioException && e.response?.statusCode == 404) return null;
+      reportError(e, 'Could not load this listing');
       return null;
     }
   }
@@ -134,7 +138,9 @@ class ListingsProvider extends ChangeNotifier {
     try {
       final res = await _api.get('/listings/mine');
       _myListings = (res.data['data']['listings'] as List).map((e) => Listing.fromJson(e)).toList();
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load your listings');
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -165,14 +171,17 @@ class ListingsProvider extends ChangeNotifier {
       final res = await _api.get('/listings/map', params: params);
       _mapListings = (res.data['data']['pins'] as List).map((e) => Listing.fromJson(e)).toList();
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load the map');
+    }
   }
 
   Future<bool> toggleFavorite(String listingId, List<String> currentFavorites) async {
     try {
       final res = await _api.post('/listings/$listingId/favorite');
       return res.data['data']['isFavorited'] ?? false;
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Could not update favorites');
       return currentFavorites.contains(listingId);
     }
   }
@@ -186,7 +195,8 @@ class ListingsProvider extends ChangeNotifier {
         notifyListeners();
       }
       return true;
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Could not update the listing status');
       return false;
     }
   }
@@ -212,7 +222,9 @@ class ListingsProvider extends ChangeNotifier {
       _savedSearches = (res.data['data']['savedSearches'] as List)
           .map((e) => SavedSearch.fromJson(e))
           .toList();
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load saved searches');
+    }
     _isLoadingSearches = false;
     notifyListeners();
   }
@@ -238,7 +250,8 @@ class ListingsProvider extends ChangeNotifier {
     notifyListeners();
     try {
       await _api.delete('/saved-searches/$id');
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Could not delete the saved search');
       _savedSearches = previous;
       notifyListeners();
     }

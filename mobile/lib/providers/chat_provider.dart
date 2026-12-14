@@ -5,6 +5,7 @@ import '../config/api_config.dart';
 import '../models/thread.dart';
 import '../models/message.dart';
 import '../services/api_service.dart';
+import '../services/app_messenger.dart';
 
 class ChatProvider extends ChangeNotifier {
   final _api = ApiService();
@@ -32,7 +33,9 @@ class ChatProvider extends ChangeNotifier {
       final data = res.data['data'];
       _threads = (data['threads'] as List).map((e) => Thread.fromJson(e)).toList();
       _unread  = data['totalUnread'] ?? 0;
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load your messages');
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -42,7 +45,10 @@ class ChatProvider extends ChangeNotifier {
       final res = await _api.get('/threads/unread-count');
       _unread = res.data['data']['unreadCount'] ?? 0;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      // Background badge refresh: log only, no snackbar.
+      debugPrint('Could not refresh unread count: $e');
+    }
   }
 
   Future<void> openThread(String threadId) async {
@@ -60,7 +66,9 @@ class ChatProvider extends ChangeNotifier {
       }
       notifyListeners();
       _socket?.emit('joinThread', threadId);
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load this conversation');
+    }
   }
 
   void setActiveThread(String? threadId) {
@@ -79,7 +87,8 @@ class ChatProvider extends ChangeNotifier {
       _messages[threadId] = [...messagesFor(threadId), msg];
       notifyListeners();
       return msg;
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Message not sent');
       return null;
     }
   }
@@ -147,8 +156,8 @@ class ChatProvider extends ChangeNotifier {
       await openThread(threadId);
       notifyListeners();
       return null;
-    } on Exception catch (_) {
-      return 'Failed to propose meetup';
+    } on Exception catch (e) {
+      return describeError(e, 'Failed to propose meetup');
     }
   }
 
@@ -160,8 +169,8 @@ class ChatProvider extends ChangeNotifier {
       if (idx != -1) _threads[idx] = thread;
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Failed to update meetup';
+    } catch (e) {
+      return describeError(e, 'Failed to update meetup');
     }
   }
 
@@ -173,8 +182,8 @@ class ChatProvider extends ChangeNotifier {
       if (idx != -1) _threads[idx] = thread;
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Failed to complete meetup';
+    } catch (e) {
+      return describeError(e, 'Failed to complete meetup');
     }
   }
 
@@ -200,7 +209,9 @@ class ChatProvider extends ChangeNotifier {
         _threads[idx] = _threads[idx].copyWith(isBlocked: !_threads[idx].isBlocked);
         notifyListeners();
       }
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not update block setting');
+    }
   }
 
   Future<void> deleteThread(String threadId) async {
@@ -209,7 +220,9 @@ class ChatProvider extends ChangeNotifier {
       _threads.removeWhere((t) => t.id == threadId);
       _messages.remove(threadId);
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not delete this conversation');
+    }
   }
 
   String? _connectedUserId;
@@ -241,6 +254,15 @@ class ChatProvider extends ChangeNotifier {
     });
     _socket!.on('connect_error', (err) {
       debugPrint('Chat socket connect_error: $err');
+      // The server rejects a socket whose token is expired or revoked.
+      // Treat it like a 401 from the REST API.
+      final text = err is Map ? '${err['message']}' : '$err';
+      if (text.contains('Not authenticated')) {
+        _api.clearToken().then((_) => _api.onUnauthorized?.call());
+      }
+    });
+    _socket!.on('threadError', (data) {
+      debugPrint('Chat threadError: $data');
     });
     _socket!.on('newMessage', (data) {
       final threadId = data['threadId'] as String;

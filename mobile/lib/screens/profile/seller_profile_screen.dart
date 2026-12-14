@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../models/listing.dart';
 import '../../services/api_service.dart';
+import '../../services/app_messenger.dart';
 import '../../widgets/listing_card.dart';
 import '../../widgets/star_rating.dart';
 
@@ -35,8 +36,9 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
         _listings = (data['listings'] as List).map((e) => Listing.fromJson(e)).toList();
         _isLoading = false;
       });
-    } catch (_) {
-      setState(() => _isLoading = false);
+    } catch (e) {
+      reportError(e, 'Could not load this profile');
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
