@@ -151,13 +151,13 @@ listingSchema.index({ boostedUntil: 1, createdAt: -1 });   // boosted sort
 listingSchema.index({ priceDroppedAt: 1 });                // price-drop alert job
 
 // ── Pre-save: set expiresAt on first create ───────────────────────────────────
-listingSchema.pre('save', function (next) {
+// (Mongoose 9 no longer passes next() to pre hooks — return instead)
+listingSchema.pre('save', function () {
   if (this.isNew && !this.expiresAt) {
     const expiry = new Date();
     expiry.setDate(expiry.getDate() + 90); // 90 days from now
     this.expiresAt = expiry;
   }
-  next();
 });
 
 // ── Virtual: is this listing currently boosted? ───────────────────────────────
