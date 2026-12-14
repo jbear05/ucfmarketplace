@@ -4,6 +4,8 @@
  * project, so the API itself serves these — kept intentionally minimal.
  */
 
+const { escapeHtml } = require('./escapeHtml');
+
 const GOLD  = '#D4AF37';
 const BLACK = '#0A0A0B';
 const CARD  = '#16151A';
@@ -33,20 +35,22 @@ const shell = (bodyHtml) => `
 </body>
 </html>`;
 
+// heading/message are fixed strings today, but escape anyway so a future
+// caller can't turn them into an injection point.
 const renderMessagePage = ({ heading, message, isError = false }) => shell(`
-  <h1 style="${isError ? 'color:#FF6B6B;' : ''}">${heading}</h1>
-  <p>${message}</p>
+  <h1 style="${isError ? 'color:#FF6B6B;' : ''}">${escapeHtml(heading)}</h1>
+  <p>${escapeHtml(message)}</p>
 `);
 
 const renderResetPasswordForm = ({ token, error }) => shell(`
   <h1>Reset your password</h1>
   <p>Enter a new password for your KnightMarket account.</p>
-  <form method="POST" action="/api/auth/reset-password/${token}">
+  <form method="POST" action="/api/auth/reset-password/${escapeHtml(encodeURIComponent(token))}">
     <input type="password" name="password" placeholder="New password (min 8 characters, 1 number)"
            required minlength="8" pattern=".*\d.*" title="At least 8 characters, with a number">
     <button type="submit">Reset Password</button>
   </form>
-  ${error ? `<p class="error">${error}</p>` : ''}
+  ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
 `);
 
 module.exports = { renderMessagePage, renderResetPasswordForm };

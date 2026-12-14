@@ -4,6 +4,9 @@ const Thread  = require('../models/Thread');
 const Message = require('../models/Message');
 const { successResponse, errorResponse } = require('../utils/response');
 
+// Admin search box text is matched literally, not as a regex pattern
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // ── Users ─────────────────────────────────────────────────────────────────────
 
 const getUsers = async (req, res) => {
@@ -11,8 +14,8 @@ const getUsers = async (req, res) => {
     const { page = 1, limit = 20, search, role, isBlocked } = req.query;
     const filter = {};
     if (search)    filter.$or = [
-      { name:  new RegExp(search, 'i') },
-      { email: new RegExp(search, 'i') },
+      { name:  new RegExp(escapeRegex(search), 'i') },
+      { email: new RegExp(escapeRegex(search), 'i') },
     ];
     if (role)      filter.role      = role;
     if (isBlocked !== undefined) filter.isBlocked = isBlocked === 'true';
@@ -92,9 +95,9 @@ const getAllListings = async (req, res) => {
     const filter = {};
     if (status) filter.status = status;
     if (search) filter.$or = [
-      { title:       new RegExp(search, 'i') },
-      { description: new RegExp(search, 'i') },
-      { category:    new RegExp(search, 'i') },
+      { title:       new RegExp(escapeRegex(search), 'i') },
+      { description: new RegExp(escapeRegex(search), 'i') },
+      { category:    new RegExp(escapeRegex(search), 'i') },
     ];
 
     const skip  = (parseInt(page) - 1) * parseInt(limit);
