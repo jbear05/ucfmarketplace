@@ -1,5 +1,9 @@
 const express = require('express');
 const router  = express.Router();
+const { checkObjectId } = require('../middleware/validateId');
+
+// Malformed IDs get a 400 instead of a CastError 500
+router.param('id', checkObjectId);
 const { protect, adminOnly } = require('../middleware/auth');
 const {
   getUsers, updateUser, deleteUser,

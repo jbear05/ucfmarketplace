@@ -18,13 +18,15 @@ const buildListingFilter = ({
   // Only show active and pending to public
   const filter = { status: { $in: ['active', 'pending'] } };
 
-  if (category)  filter.category  = category;
-  if (condition) filter.condition = condition;
-  if (campus)    filter.campus    = campus;
+  // Query params can arrive as objects (?category[$ne]=x) — only accept plain
+  // strings so callers can't inject Mongo operators into the filter.
+  if (typeof category  === 'string' && category)  filter.category  = category;
+  if (typeof condition === 'string' && condition) filter.condition = condition;
+  if (typeof campus    === 'string' && campus)    filter.campus    = campus;
   if (hideAiGenerated === true || hideAiGenerated === 'true') {
     filter.isAiGenerated = { $ne: true };
   }
-  if (search) {
+  if (typeof search === 'string' && search) {
     const re = new RegExp(escapeRegex(search), 'i');
     filter.$or = [{ title: re }, { description: re }];
   }

@@ -3,40 +3,56 @@ const User = require('../models/User');
 const { errorResponse } = require('../utils/response');
 
 /**
+ * userFromToken — verifies a JWT and loads the user it belongs to.
+ * Shared by the HTTP `protect` middleware and the Socket.io handshake so both
+ * apply exactly the same rules. Returns { user } or { error, status }.
+ */
+const userFromToken = async (token) => {
+  if (!token) return { error: 'Not authenticated — please log in', status: 401 };
+
+  let decoded;
+  try {
+    // Verify signature + expiry
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return { error: 'Session expired — please log in again', status: 401 };
+    }
+    return { error: 'Invalid token', status: 401 };
+  }
+
+  // Fetch fresh user — catches deleted/blocked accounts mid-session
+  const user = await User.findById(decoded.id).select(
+    '+isEmailConfirmed +isBlocked'
+  );
+
+  if (!user) return { error: 'User no longer exists', status: 401 };
+
+  // Tokens issued before the last password reset are revoked
+  if ((decoded.v ?? 0) !== (user.tokenVersion ?? 0)) {
+    return { error: 'Session expired — please log in again', status: 401 };
+  }
+  if (user.isBlocked) return { error: 'Your account has been suspended', status: 403 };
+  if (!user.isEmailConfirmed) {
+    return { error: 'Please verify your email before continuing', status: 403 };
+  }
+
+  return { user };
+};
+
+/**
  * protect — verifies JWT, attaches req.user to every protected route.
  * Usage: router.get('/me', protect, handler)
  */
 const protect = async (req, res, next) => {
   try {
-    // Accept token from Authorization header OR cookie
     let token;
     if (req.headers.authorization?.startsWith('Bearer ')) {
       token = req.headers.authorization.split(' ')[1];
     }
 
-    if (!token) {
-      return errorResponse(res, 'Not authenticated — please log in', 401);
-    }
-
-    // Verify signature + expiry
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    // Fetch fresh user — catches deleted/blocked accounts mid-session
-    const user = await User.findById(decoded.id).select(
-      '+isEmailConfirmed +isBlocked'
-    );
-
-    if (!user) {
-      return errorResponse(res, 'User no longer exists', 401);
-    }
-
-    if (user.isBlocked) {
-      return errorResponse(res, 'Your account has been suspended', 403);
-    }
-
-    if (!user.isEmailConfirmed) {
-      return errorResponse(res, 'Please verify your email before continuing', 403);
-    }
+    const { user, error, status } = await userFromToken(token);
+    if (error) return errorResponse(res, error, status);
 
     req.user = user;
 
@@ -45,10 +61,7 @@ const protect = async (req, res, next) => {
 
     next();
   } catch (err) {
-    if (err.name === 'TokenExpiredError') {
-      return errorResponse(res, 'Session expired — please log in again', 401);
-    }
-    return errorResponse(res, 'Invalid token', 401);
+    next(err);
   }
 };
 
@@ -78,7 +91,8 @@ const optionalAuth = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user    = await User.findById(decoded.id);
-    if (user && !user.isBlocked) req.user = user;
+    const current = (decoded.v ?? 0) === (user?.tokenVersion ?? 0);
+    if (user && !user.isBlocked && current) req.user = user;
   } catch {
     // Invalid token — treat as guest, don't throw
   }
@@ -86,11 +100,12 @@ const optionalAuth = async (req, res, next) => {
 };
 
 /**
- * generateToken — creates a signed JWT for a user ID.
+ * generateToken — creates a signed JWT for a user. Pass the user document so
+ * the token carries its tokenVersion (see User.tokenVersion).
  */
-const generateToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, {
+const generateToken = (user) =>
+  jwt.sign({ id: user._id, v: user.tokenVersion ?? 0 }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
 
-module.exports = { protect, adminOnly, optionalAuth, generateToken };
+module.exports = { protect, adminOnly, optionalAuth, generateToken, userFromToken };
