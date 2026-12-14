@@ -7,6 +7,9 @@ const { deleteUserAccount } = require('../utils/accountCleanup');
 const { destroyImages }     = require('../utils/cloudinaryAssets');
 const { successResponse, errorResponse } = require('../utils/response');
 
+// Admin search box text is matched literally, not as a regex pattern
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // ── Users ─────────────────────────────────────────────────────────────────────
 
 const getUsers = async (req, res) => {
@@ -14,8 +17,8 @@ const getUsers = async (req, res) => {
     const { page = 1, limit = 20, search, role, isBlocked } = req.query;
     const filter = {};
     if (search)    filter.$or = [
-      { name:  new RegExp(search, 'i') },
-      { email: new RegExp(search, 'i') },
+      { name:  new RegExp(escapeRegex(search), 'i') },
+      { email: new RegExp(escapeRegex(search), 'i') },
     ];
     if (role)      filter.role      = role;
     if (isBlocked !== undefined) filter.isBlocked = isBlocked === 'true';
@@ -56,6 +59,10 @@ const updateUser = async (req, res) => {
     if (isEmailConfirmed   !== undefined) user.isEmailConfirmed   = isEmailConfirmed;
 
     await user.save();
+
+    // A suspended user loses live chat immediately, not just on the next request
+    if (user.isBlocked) req.app.get('io')?.in(`user:${user._id}`).disconnectSockets(true);
+
     return successResponse(res, { user: user.toPublicProfile() }, 'User updated');
   } catch (err) {
     return errorResponse(res, err.message);
@@ -94,9 +101,9 @@ const getAllListings = async (req, res) => {
     const filter = {};
     if (status) filter.status = status;
     if (search) filter.$or = [
-      { title:       new RegExp(search, 'i') },
-      { description: new RegExp(search, 'i') },
-      { category:    new RegExp(search, 'i') },
+      { title:       new RegExp(escapeRegex(search), 'i') },
+      { description: new RegExp(escapeRegex(search), 'i') },
+      { category:    new RegExp(escapeRegex(search), 'i') },
     ];
 
     const skip  = (parseInt(page) - 1) * parseInt(limit);

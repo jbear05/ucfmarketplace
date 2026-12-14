@@ -5,6 +5,7 @@ import '../../models/listing.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/listings_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/app_messenger.dart';
 import '../../widgets/listing_card.dart';
 import '../../widgets/moderation.dart';
 import '../../widgets/star_rating.dart';
@@ -33,13 +34,15 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
     try {
       final res = await _api.get('/users/${widget.userId}');
       final data = res.data['data'];
+      if (!mounted) return;
       setState(() {
         _profile  = data['profile'];
         _listings = (data['listings'] as List).map((e) => Listing.fromJson(e)).toList();
         _isLoading = false;
       });
-    } catch (_) {
-      setState(() => _isLoading = false);
+    } catch (e) {
+      reportError(e, 'Could not load this profile');
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

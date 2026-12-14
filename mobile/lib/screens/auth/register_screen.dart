@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/app_messenger.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -122,7 +123,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           const SnackBar(content: Text('Verification email resent!')),
                         );
                       }
-                    } catch (_) {} finally {
+                    } catch (e) {
+                      reportError(e, 'Could not resend the email. Try again later.');
+                    } finally {
                       if (mounted) setState(() => _resendLoading = false);
                     }
                   },

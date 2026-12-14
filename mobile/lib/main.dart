@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'config/api_config.dart';
 import 'config/app_theme.dart';
 import 'config/app_router.dart';
 import 'providers/auth_provider.dart';
 import 'providers/listings_provider.dart';
 import 'providers/chat_provider.dart';
+import 'services/api_service.dart';
+import 'services/app_messenger.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  ApiConfig.ensureValid();
   runApp(const KnightMarketApp());
 }
 
@@ -33,6 +37,15 @@ class _KnightMarketAppState extends State<KnightMarketApp> {
     _chat     = ChatProvider();
     _theme    = ThemeController();
     _router   = createRouter(_auth);
+
+    // Expired or revoked login: close chat, clear the user, go to login.
+    ApiService().onUnauthorized = () {
+      if (!_auth.isAuthenticated) return;
+      _chat.disconnectSocket();
+      _listings.clearAccountData();
+      _auth.handleSessionExpired();
+      _router.go('/login');
+    };
 
     _theme.load();
 
@@ -62,6 +75,7 @@ class _KnightMarketAppState extends State<KnightMarketApp> {
         builder: (context, themeController, _) => MaterialApp.router(
           title:           'KnightMarket',
           debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: rootMessengerKey,
           theme:           AppTheme.darkTheme,
           routerConfig:    _router,
         ),

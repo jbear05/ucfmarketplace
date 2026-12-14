@@ -1,21 +1,23 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-// Your Mac's LAN address — works over WiFi as long as the phone and Mac
-// are on the same network. Update this if your Mac's IP changes (check with
-// `ipconfig getifaddr en0`).
-const String _baseUrl = 'http://192.168.86.243:5000/api';
+import '../config/api_config.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal();
 
+  /// Called once when a signed-in request comes back 401 (token expired,
+  /// revoked by a password reset, or the account was blocked). main.dart
+  /// wires this to sign the user out and send them to the login screen.
+  VoidCallback? onUnauthorized;
+
   final _storage = const FlutterSecureStorage(
     webOptions: WebOptions(dbName: 'knightmarket', publicKey: 'knightmarket_key'),
   );
   late final Dio _dio = Dio(BaseOptions(
-    baseUrl: _baseUrl,
+    baseUrl: ApiConfig.apiBaseUrl,
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
   ))..interceptors.add(InterceptorsWrapper(
@@ -25,6 +27,24 @@ class ApiService {
         options.headers['Authorization'] = 'Bearer $token';
       }
       handler.next(options);
+    },
+    onError: (error, handler) async {
+      try {
+        final sent = error.requestOptions.headers['Authorization'];
+        if (error.response?.statusCode == 401 && sent != null) {
+          // Only sign out if the rejected token is still the stored one. A
+          // slow request made with an old token must not wipe a new login.
+          final current = await _storage.read(key: 'token');
+          if (current != null && sent == 'Bearer $current') {
+            await clearToken();
+            onUnauthorized?.call();
+          }
+        }
+      } catch (e) {
+        debugPrint('401 handling failed: $e');
+      } finally {
+        handler.next(error);
+      }
     },
   ));
 

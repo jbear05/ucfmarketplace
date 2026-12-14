@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/chat_provider.dart';
+import '../../providers/listings_provider.dart';
 
 /// Everything that's actually real today: profile fields, and the one
 /// notification preference with a working delivery channel behind it
@@ -168,9 +170,14 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       return;
     }
     setState(() { _deleting = true; _error = null; });
+    final chat     = context.read<ChatProvider>();
+    final listings = context.read<ListingsProvider>();
     final err = await context.read<AuthProvider>().deleteAccount(_passwordCtrl.text);
     if (!mounted) return;
     if (err == null) {
+      // Same cleanup as Log Out, so nothing from the deleted account lingers
+      chat.disconnectSocket();
+      listings.clearAccountData();
       Navigator.pop(context, true);
     } else {
       setState(() { _deleting = false; _error = err; });

@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../models/user.dart';
 import '../models/listing.dart';
 import '../services/api_service.dart';
+import '../services/app_messenger.dart';
 
 class AuthProvider extends ChangeNotifier {
   final _api = ApiService();
@@ -38,9 +39,26 @@ class AuthProvider extends ChangeNotifier {
       _user = User.fromJson(userData);
       _favoriteListings = _parseFavoriteListings(userData['favorites']);
       notifyListeners();
-    } catch (_) {
-      await _api.clearToken();
+    } on DioException catch (e) {
+      // A 401 already cleared the token in ApiService. Anything else (no
+      // network, server down) keeps the token so the next launch can retry
+      // instead of silently signing the user out.
+      if (e.response?.statusCode != 401) {
+        reportError(e, 'Could not restore your session');
+      }
+    } catch (e) {
+      reportError(e, 'Could not restore your session');
     }
+  }
+
+  /// The server rejected our token. Drop the signed-in state; the router
+  /// redirect and main.dart take the user to the login screen.
+  void handleSessionExpired() {
+    if (_user == null) return;
+    _user = null;
+    _favoriteListings = [];
+    notifyListeners();
+    showAppMessage('Your session expired. Please log in again.');
   }
 
   Future<String?> login(String email, String password) async {
@@ -56,7 +74,9 @@ class AuthProvider extends ChangeNotifier {
         final meRes = await _api.get('/auth/me');
         final userData = meRes.data['data'] as Map<String, dynamic>;
         _favoriteListings = _parseFavoriteListings(userData['favorites']);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Could not load favorites after login: $e');
+      }
       return null;
     } on DioException catch (e) {
       return _extractError(e, 'Login failed');
@@ -140,7 +160,9 @@ class AuthProvider extends ChangeNotifier {
       final userData = meRes.data['data'] as Map<String, dynamic>;
       _favoriteListings = _parseFavoriteListings(userData['favorites']);
       notifyListeners();
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Could not update favorites');
+      if (_user == null) return; // signed out by a 401 meanwhile
       // revert to the pre-toggle state
       final reverted = List<String>.from(_user!.favorites)..remove(listingId);
       if (wasFavorited) reverted.add(listingId);

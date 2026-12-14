@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/listings_provider.dart';
 import '../../providers/chat_provider.dart';
 import '../../widgets/star_rating.dart';
 
@@ -388,6 +389,7 @@ class _AuthenticatedView extends StatelessWidget {
                   // stays connected under this account and leaks into
                   // whichever account logs in next.
                   context.read<ChatProvider>().disconnectSocket();
+                  context.read<ListingsProvider>().clearAccountData();
                   await context.read<AuthProvider>().logout();
                   if (context.mounted) context.go('/');
                 },

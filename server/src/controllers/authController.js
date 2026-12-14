@@ -14,6 +14,9 @@ const { renderMessagePage, renderResetPasswordForm } = require('../utils/htmlPag
 // HTML page itself for those requests instead of returning raw JSON.
 const wantsHtml = (req) => req.accepts(['html', 'json']) === 'html';
 
+// The verification email promises the link works for 24 hours
+const VERIFY_LINK_TTL_MS = 24 * 60 * 60 * 1000;
+
 // ── POST /api/auth/register ───────────────────────────────────────────────────
 const register = async (req, res) => {
   try {
@@ -39,6 +42,7 @@ const register = async (req, res) => {
       passwordHash:       password, // pre-save hook hashes this
       isVerifiedStudent,
       emailConfirmToken,
+      emailConfirmExpiry: new Date(Date.now() + VERIFY_LINK_TTL_MS),
       agreedToRulesAt: new Date(), // registerRules rejects the request unless agreedToRules is true
       // Auto-promote if email matches ADMIN_EMAIL env
       role: email.toLowerCase() === process.env.ADMIN_EMAIL?.toLowerCase()
@@ -72,9 +76,14 @@ const verifyEmail = async (req, res) => {
   try {
     const { token } = req.params;
 
-    const user = await User.findOne({ emailConfirmToken: token }).select(
-      '+emailConfirmToken'
-    );
+    const user = await User.findOne({
+      emailConfirmToken: String(token),
+      // Accounts created before expiry existed have no emailConfirmExpiry
+      $or: [
+        { emailConfirmExpiry: { $gt: new Date() } },
+        { emailConfirmExpiry: null },
+      ],
+    }).select('+emailConfirmToken +emailConfirmExpiry');
 
     if (!user) {
       if (wantsHtml(req)) {
@@ -88,11 +97,12 @@ const verifyEmail = async (req, res) => {
     }
 
     user.isEmailConfirmed  = true;
-    user.emailConfirmToken = undefined; // clear token after use
+    user.emailConfirmToken  = undefined; // clear token after use
+    user.emailConfirmExpiry = undefined;
     await user.save();
 
     // Generate JWT so user is logged in immediately after verification
-    const jwt = generateToken(user._id);
+    const jwt = generateToken(user);
 
     if (wantsHtml(req)) {
       return res.send(renderMessagePage({
@@ -146,7 +156,7 @@ const login = async (req, res) => {
     user.lastActiveAt = new Date();
     await user.save();
 
-    const token = generateToken(user._id);
+    const token = generateToken(user);
 
     return successResponse(
       res,
@@ -176,7 +186,7 @@ const updateMe = async (req, res) => {
     if (name && name.trim()) updates.name = name.trim();
     if (classYear !== undefined) updates.classYear = String(classYear).trim();
     if (emailPriceDrop !== undefined) updates.emailPriceDrop = emailPriceDrop === true || emailPriceDrop === 'true';
-    const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).populate('favorites');
+    const user = await User.findByIdAndUpdate(req.user._id, updates, { returnDocument: 'after' }).populate('favorites');
     return successResponse(res, { user: user.toPublicProfile() });
   } catch (err) {
     return errorResponse(res, err.message);
@@ -191,7 +201,7 @@ const uploadMyAvatar = async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.user._id,
       { avatarUrl: req.file.path, hasSeenPhotoPrompt: true },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('favorites');
     return successResponse(res, { user: user.toPublicProfile() }, 'Profile photo updated');
   } catch (err) {
@@ -260,7 +270,7 @@ const resetPassword = async (req, res) => {
     const { password } = req.body;
 
     const user = await User.findOne({
-      passwordResetToken:  token,
+      passwordResetToken:  String(token),
       passwordResetExpiry: { $gt: new Date() }, // not expired
     }).select('+passwordResetToken +passwordResetExpiry');
 
@@ -278,7 +288,12 @@ const resetPassword = async (req, res) => {
     user.passwordHash        = password; // pre-save hook re-hashes
     user.passwordResetToken  = undefined;
     user.passwordResetExpiry = undefined;
+    // Sign out every existing session — whoever had the old password loses access
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+
+    // Drop live chat connections opened with the old tokens too
+    req.app.get('io')?.in(`user:${user._id}`).disconnectSockets(true);
 
     if (wantsHtml(req)) {
       return res.send(renderMessagePage({
@@ -305,10 +320,16 @@ const resendVerification = async (req, res) => {
     }
 
     // Generate fresh token
-    user.emailConfirmToken = uuidv4();
+    user.emailConfirmToken  = uuidv4();
+    user.emailConfirmExpiry = new Date(Date.now() + VERIFY_LINK_TTL_MS);
     await user.save();
 
-    await sendVerificationEmail(email, user.name, user.emailConfirmToken);
+    try {
+      await sendVerificationEmail(email, user.name, user.emailConfirmToken);
+    } catch (emailErr) {
+      console.error('Verification email failed:', emailErr.message);
+      return errorResponse(res, 'Could not send the email right now — try again later', 503);
+    }
 
     return successResponse(res, null, 'Verification email resent. Check your inbox.');
   } catch (err) {
@@ -330,7 +351,8 @@ const deleteMe = async (req, res) => {
     }
 
     const isMatch = await user.comparePassword(req.body.password || '');
-    if (!isMatch) return errorResponse(res, 'Incorrect password', 401);
+    // 400, not 401: the session is fine, and the app signs out on any 401
+    if (!isMatch) return errorResponse(res, 'Incorrect password', 400);
 
     await deleteUserAccount(user._id);
     return successResponse(res, null, 'Your account and all of its data have been deleted.');

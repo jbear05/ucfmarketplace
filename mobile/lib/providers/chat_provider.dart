@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
+import '../config/api_config.dart';
 import '../models/thread.dart';
 import '../models/message.dart';
 import '../services/api_service.dart';
+import '../services/app_messenger.dart';
 
 class ChatProvider extends ChangeNotifier {
   final _api = ApiService();
@@ -31,7 +33,9 @@ class ChatProvider extends ChangeNotifier {
       final data = res.data['data'];
       _threads = (data['threads'] as List).map((e) => Thread.fromJson(e)).toList();
       _unread  = data['totalUnread'] ?? 0;
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load your messages');
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -41,7 +45,10 @@ class ChatProvider extends ChangeNotifier {
       final res = await _api.get('/threads/unread-count');
       _unread = res.data['data']['unreadCount'] ?? 0;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      // Background badge refresh: log only, no snackbar.
+      debugPrint('Could not refresh unread count: $e');
+    }
   }
 
   Future<void> openThread(String threadId) async {
@@ -59,7 +66,9 @@ class ChatProvider extends ChangeNotifier {
       }
       notifyListeners();
       _socket?.emit('joinThread', threadId);
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not load this conversation');
+    }
   }
 
   void setActiveThread(String? threadId) {
@@ -78,7 +87,8 @@ class ChatProvider extends ChangeNotifier {
       _messages[threadId] = [...messagesFor(threadId), msg];
       notifyListeners();
       return msg;
-    } catch (_) {
+    } catch (e) {
+      reportError(e, 'Message not sent');
       return null;
     }
   }
@@ -146,8 +156,8 @@ class ChatProvider extends ChangeNotifier {
       await openThread(threadId);
       notifyListeners();
       return null;
-    } on Exception catch (_) {
-      return 'Failed to propose meetup';
+    } on Exception catch (e) {
+      return describeError(e, 'Failed to propose meetup');
     }
   }
 
@@ -159,8 +169,8 @@ class ChatProvider extends ChangeNotifier {
       if (idx != -1) _threads[idx] = thread;
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Failed to update meetup';
+    } catch (e) {
+      return describeError(e, 'Failed to update meetup');
     }
   }
 
@@ -172,8 +182,8 @@ class ChatProvider extends ChangeNotifier {
       if (idx != -1) _threads[idx] = thread;
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Failed to complete meetup';
+    } catch (e) {
+      return describeError(e, 'Failed to complete meetup');
     }
   }
 
@@ -199,7 +209,9 @@ class ChatProvider extends ChangeNotifier {
         _threads[idx] = _threads[idx].copyWith(isBlocked: !_threads[idx].isBlocked);
         notifyListeners();
       }
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not update block setting');
+    }
   }
 
   Future<void> deleteThread(String threadId) async {
@@ -208,12 +220,17 @@ class ChatProvider extends ChangeNotifier {
       _threads.removeWhere((t) => t.id == threadId);
       _messages.remove(threadId);
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      reportError(e, 'Could not delete this conversation');
+    }
   }
 
   String? _connectedUserId;
+  // Bumped by disconnectSocket(). An async connect that started before a
+  // logout or account switch sees a different value and gives up.
+  int _socketGen = 0;
 
-  void initSocketListeners({String? userId}) {
+  Future<void> initSocketListeners({String? userId}) async {
     // Already connected as this exact user — nothing to do.
     if (_socket != null && _connectedUserId == userId) return;
     // Connected as a DIFFERENT user (e.g. switched accounts without
@@ -221,11 +238,41 @@ class ChatProvider extends ChangeNotifier {
     // keeps delivering events from the old account's rooms forever.
     if (_socket != null) disconnectSocket();
 
+    final gen = ++_socketGen;
     _connectedUserId = userId;
-    const baseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://192.168.86.243:5000');
-    _socket = IO.io(baseUrl, <String, dynamic>{
+    // The server authenticates the socket with the same JWT the REST calls
+    // use (handshake `auth.token`). userId is kept only for older servers.
+    String? token;
+    try {
+      token = await _api.getToken();
+    } catch (e) {
+      debugPrint('Chat socket: could not read token: $e');
+    }
+    // A logout, account switch or another connect happened meanwhile.
+    if (gen != _socketGen || _socket != null) return;
+    if (token == null) {
+      _connectedUserId = null;
+      return;
+    }
+    final socket = IO.io(ApiConfig.origin, <String, dynamic>{
       'transports': ['websocket'],
-      'auth': {'userId': userId},
+      // A fresh connection per login, so a new token is actually sent
+      // instead of reusing the cached manager from the previous account.
+      'forceNew': true,
+      'auth': {'token': token, 'userId': userId},
+    });
+    _socket = socket;
+    socket.on('connect_error', (err) {
+      debugPrint('Chat socket connect_error: $err');
+      final text = err is Map ? '${err['message']}' : '$err';
+      if (gen != _socketGen || !text.contains('Not authenticated')) return;
+      // The server refused the handshake, and socket.io won't retry that on
+      // its own. Drop this socket and try again shortly, so a brief server
+      // hiccup doesn't leave live chat dead until the app restarts.
+      _handleSocketAuthRejected(gen, userId);
+    });
+    _socket!.on('threadError', (data) {
+      debugPrint('Chat threadError: $data');
     });
     _socket!.on('newMessage', (data) {
       final threadId = data['threadId'] as String;
@@ -254,8 +301,23 @@ class ChatProvider extends ChangeNotifier {
     });
   }
 
+  void _handleSocketAuthRejected(int gen, String? userId) {
+    _socket?.dispose();
+    _socket = null;
+    _connectedUserId = null;
+    // If the token really is expired or revoked, this REST call gets a 401
+    // and ApiService signs the user out (which also cancels the retry).
+    fetchUnreadCount();
+    Future.delayed(const Duration(seconds: 15), () {
+      if (gen == _socketGen && _socket == null) {
+        initSocketListeners(userId: userId);
+      }
+    });
+  }
+
   void disconnectSocket() {
-    _socket?.disconnect();
+    _socketGen++;
+    _socket?.dispose();
     _socket = null;
     _connectedUserId = null;
     // Clear cached chat state — it belongs to whichever account was

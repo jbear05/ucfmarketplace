@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./config/env').checkEnv(); // refuse to start without required settings
 const express     = require('express');
 const http        = require('http');
 const { Server }  = require('socket.io');
@@ -6,10 +7,13 @@ const cors        = require('cors');
 const helmet      = require('helmet');
 const morgan      = require('morgan');
 const rateLimit   = require('express-rate-limit');
+const mongoose    = require('mongoose');
 
 const connectDB             = require('./config/db');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
 const { startCronJobs }     = require('./utils/cron');
+const { userFromToken }     = require('./middleware/auth');
+const Thread                = require('./models/Thread');
 
 // Route imports
 const authRoutes         = require('./routes/auth');
@@ -66,50 +70,91 @@ const io = new Server(server, {
 // Make io accessible in route controllers via req.app.get('io')
 app.set('io', io);
 
-io.on('connection', (socket) => {
-  // Client sends their userId on connect — we use it to route events
-  const userId = socket.handshake.auth?.userId;
-  if (userId) {
-    socket.join(`user:${userId}`);
-    console.log(`Socket connected: user ${userId}`);
-  }
+// Every socket must present the same JWT the app uses for HTTP calls, in the
+// handshake as auth.token (or an Authorization: Bearer header). The user ID
+// comes from the verified token, never from anything the client claims.
+io.use(async (socket, next) => {
+  try {
+    let token = socket.handshake.auth?.token;
+    const header = socket.handshake.headers?.authorization;
+    if (!token && header?.startsWith('Bearer ')) token = header.split(' ')[1];
 
-  // Client joins a specific thread room to receive messages
-  socket.on('joinThread', (threadId) => {
-    socket.join(`thread:${threadId}`);
+    const { user, error } = await userFromToken(token);
+    if (error) return next(new Error('Not authenticated'));
+
+    socket.data.userId = String(user._id);
+    next();
+  } catch {
+    next(new Error('Not authenticated'));
+  }
+});
+
+io.on('connection', (socket) => {
+  const { userId } = socket.data;
+  socket.join(`user:${userId}`);
+
+  // Client joins a specific thread room — only allowed for participants
+  socket.on('joinThread', async (threadId) => {
+    try {
+      if (!mongoose.isValidObjectId(threadId)) throw new Error('bad id');
+      const isMember = await Thread.exists({ _id: threadId, participants: userId });
+      if (!isMember) throw new Error('not a participant');
+      socket.join(`thread:${threadId}`);
+    } catch {
+      socket.emit('threadError', { threadId, message: 'Not authorized' });
+    }
   });
 
   socket.on('leaveThread', (threadId) => {
     socket.leave(`thread:${threadId}`);
   });
-
-  socket.on('disconnect', () => {
-    if (userId) console.log(`Socket disconnected: user ${userId}`);
-  });
 });
 
 // ── Middleware ────────────────────────────────────────────────────────────────
+// Behind a hosting proxy (Render/Railway), req.ip is the proxy's IP unless we
+// trust it — without this every user shares one rate-limit bucket.
+// TRUST_PROXY = number of proxy hops in front of the app (default 1 in production).
+const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : '0');
+app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+
 app.use(helmet());
 app.use(cors(corsOptions));
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Images go through multipart uploads (multer), so JSON/form bodies stay small
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 // Rate limiting — 100 requests per 15 minutes per IP
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max:      100,
+  standardHeaders: true,
+  legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
   message:  { success: false, message: 'Too many requests — please slow down' },
 });
 app.use('/api/', limiter);
 
-// Stricter rate limit for auth routes
+// Stricter limit for endpoints that guess passwords or send email —
+// 20 attempts per 15 minutes per IP, on top of the general limit above
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max:      200,
-  message:  { success: false, message: 'Too many auth attempts — try again later' },
+  max:      20,
+  standardHeaders: true,
+  legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
+  message:  { success: false, message: 'Too many attempts — try again in a few minutes' },
 });
-app.use('/api/auth/', authLimiter);
+app.use(
+  [
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
+    '/api/auth/resend-verification',
+  ],
+  authLimiter
+);
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',         authRoutes);
@@ -143,4 +188,10 @@ const start = async () => {
   });
 };
 
-start();
+// Only start listening when run directly (`node src/server.js`). Tests
+// require this file to get the app without opening a port or a DB connection.
+if (require.main === module) {
+  start();
+}
+
+module.exports = { app, server, io };
