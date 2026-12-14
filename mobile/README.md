@@ -24,18 +24,24 @@ cd mobile
 flutter run
 ```
 
-The API base URL is set in `lib/services/api_service.dart` (`_baseUrl`). It defaults to
-`http://localhost:5000/api`, which works for iOS Simulator and Flutter web/desktop. For an
-Android emulator, change it to `http://10.0.2.2:5000/api`. For a physical device, use your
-machine's local IP (`ipconfig getifaddr en0` on macOS) instead of `localhost`.
+The server address is set at build time with `--dart-define=API_URL=...` (see
+`lib/config/api_config.dart`). Both the REST client and the chat socket use it. Without the flag,
+debug builds use `http://10.0.2.2:5000` on the Android emulator and `http://localhost:5000`
+elsewhere. For a physical device, pass your machine's local IP:
+
+```bash
+flutter run --dart-define=API_URL=http://192.168.1.20:5000
+```
+
+Plain `http://` only works in debug builds. Release builds are HTTPS-only.
 
 ## Production
 
-Point `_baseUrl` in `lib/services/api_service.dart` at your deployed API, then build:
+Release builds must pass an `https://` API_URL, or the app stops at launch with an error:
 
 ```bash
-flutter build ios --release
-flutter build appbundle --release   # Google Play Store
+flutter build appbundle --release --dart-define=API_URL=https://your-api-host   # Google Play
+flutter build ipa --release --dart-define=API_URL=https://your-api-host         # App Store
 ```
 
 ## Project Structure
@@ -44,6 +50,7 @@ flutter build appbundle --release   # Google Play Store
 lib/
 ├── main.dart
 ├── config/
+│   ├── api_config.dart      # API_URL (server address) for REST + socket
 │   ├── app_router.dart      # go_router routes
 │   └── app_theme.dart       # Black & gold brand theme
 ├── models/                  # User, Listing, Thread, Message
