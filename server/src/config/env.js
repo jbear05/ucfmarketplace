@@ -17,6 +17,9 @@ const RECOMMENDED_IN_PRODUCTION = [
 ];
 
 const checkEnv = () => {
+  // Jest sets its own config (in-memory DB, mocked email) in tests/setupEnv.js
+  if (process.env.NODE_ENV === 'test') return;
+
   const isProduction = process.env.NODE_ENV === 'production';
 
   const missing = REQUIRED.filter((key) => !process.env[key]);

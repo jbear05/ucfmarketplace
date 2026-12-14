@@ -108,6 +108,7 @@ const limiter = rateLimit({
   max:      100,
   standardHeaders: true,
   legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
   message:  { success: false, message: 'Too many requests — please slow down' },
 });
 app.use('/api/', limiter);
@@ -119,6 +120,7 @@ const authLimiter = rateLimit({
   max:      20,
   standardHeaders: true,
   legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
   message:  { success: false, message: 'Too many attempts — try again in a few minutes' },
 });
 app.use(
