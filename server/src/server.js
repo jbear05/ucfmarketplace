@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./config/env').checkEnv(); // refuse to start without required settings
 const express     = require('express');
 const http        = require('http');
 const { Server }  = require('socket.io');
@@ -109,27 +110,50 @@ io.on('connection', (socket) => {
 });
 
 // ── Middleware ────────────────────────────────────────────────────────────────
+// Behind a hosting proxy (Render/Railway), req.ip is the proxy's IP unless we
+// trust it — without this every user shares one rate-limit bucket.
+// TRUST_PROXY = number of proxy hops in front of the app (default 1 in production).
+const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : '0');
+app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+
 app.use(helmet());
 app.use(cors(corsOptions));
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Images go through multipart uploads (multer), so JSON/form bodies stay small
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
 // Rate limiting — 100 requests per 15 minutes per IP
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max:      100,
+  standardHeaders: true,
+  legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
   message:  { success: false, message: 'Too many requests — please slow down' },
 });
 app.use('/api/', limiter);
 
-// Stricter rate limit for auth routes
+// Stricter limit for endpoints that guess passwords or send email —
+// 20 attempts per 15 minutes per IP, on top of the general limit above
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max:      200,
-  message:  { success: false, message: 'Too many auth attempts — try again later' },
+  max:      20,
+  standardHeaders: true,
+  legacyHeaders:   false,
+  skip:     () => process.env.NODE_ENV === 'test', // tests make many requests from one IP
+  message:  { success: false, message: 'Too many attempts — try again in a few minutes' },
 });
-app.use('/api/auth/', authLimiter);
+app.use(
+  [
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
+    '/api/auth/resend-verification',
+  ],
+  authLimiter
+);
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',         authRoutes);
