@@ -135,6 +135,22 @@ describe('blocking a user', () => {
     expect((await Thread.findById(b._id)).blockedBy.map(String)).toEqual([String(me._id)]);
   });
 
+  it('keeps blocked users out of saved-search alert emails', async () => {
+    const { sendSavedSearchAlerts } = require('../src/utils/cron');
+    const { sendSavedSearchMatchesEmail } = require('../src/utils/email');
+    const { user: me } = await createUser();
+    const { user: them } = await createUser();
+    const { user: other } = await createUser();
+    await SavedSearch.create({ user: me._id, label: 'Books', filters: { category: 'Textbooks' }, lastNotifiedAt: new Date(Date.now() - 60000) });
+    await User.updateOne({ _id: me._id }, { blockedUsers: [them._id] });
+    await createListing(them, { title: 'Blocked seller book' });
+    await createListing(other, { title: 'Fine book' });
+
+    await sendSavedSearchAlerts();
+    const titles = sendSavedSearchMatchesEmail.mock.calls[0][3].map((l) => l.title);
+    expect(titles).toEqual(['Fine book']);
+  });
+
   it("can't block yourself or an admin", async () => {
     const { user: me, token } = await createUser();
     const { user: admin } = await createUser({ role: 'admin' });
@@ -206,6 +222,26 @@ describe('DELETE /api/auth/me', () => {
 
     const after = await request(app).get('/api/auth/me').set(auth(token));
     expect(after.status).toBe(401);
+  });
+
+  it("keeps the other seller's completed sales and fixes favorite counts", async () => {
+    const { user: me, token } = await createUser();
+    const { user: seller } = await createUser();
+    const listing = await createListing(seller, { favoriteCount: 1 });
+    const sale = await createThread(listing, me);
+    await Thread.updateOne({ _id: sale._id }, { 'meetup.status': 'completed', 'meetup.confirmedBy': [me._id, seller._id] });
+    await Message.create({ thread: sale._id, sender: me._id, body: 'thanks!' });
+    await User.updateOne({ _id: me._id }, { favorites: [listing._id] });
+
+    expect((await request(app).get(`/api/users/${seller._id}`)).body.data.profile.salesCount).toBe(1);
+    await request(app).delete('/api/auth/me').set(auth(token)).send({ password: 'password123' });
+
+    expect((await request(app).get(`/api/users/${seller._id}`)).body.data.profile.salesCount).toBe(1);
+    const kept = await Thread.findById(sale._id);
+    expect(kept.participants.map(String)).toEqual([String(seller._id)]);
+    expect(kept.deletedBy.map(String)).toEqual([String(seller._id)]);
+    expect(await Message.countDocuments({ thread: sale._id })).toBe(0);
+    expect((await Listing.findById(listing._id)).favoriteCount).toBe(0);
   });
 
   it('admin delete runs the same cleanup', async () => {

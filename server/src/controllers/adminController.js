@@ -214,23 +214,25 @@ const getAllThreads = async (req, res) => {
 // GET /api/admin/reports?status=open
 const getReports = async (req, res) => {
   try {
-    const { page = 1, limit = 20, status } = req.query;
+    const { status } = req.query;
+    const page  = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
     const filter = {};
     if (['open', 'resolved', 'dismissed'].includes(status)) filter.status = status;
 
-    const skip  = (parseInt(page) - 1) * parseInt(limit);
+    const skip  = (page - 1) * limit;
     const total = await Report.countDocuments(filter);
     const reports = await Report.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(limit)
       .populate('reporter',     'name email')
       .populate('reportedUser', 'name email isBlocked')
       .populate('listing',      'title status images');
 
     return successResponse(res, {
       reports,
-      pagination: { total, page: parseInt(page), limit: parseInt(limit), totalPages: Math.ceil(total / parseInt(limit)) },
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (err) {
     return errorResponse(res, err.message);

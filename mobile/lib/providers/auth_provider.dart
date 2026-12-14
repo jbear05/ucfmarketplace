@@ -214,8 +214,14 @@ class AuthProvider extends ChangeNotifier {
       await _api.delete('/auth/me', data: {'password': password});
     } on DioException catch (e) {
       return _extractError(e, 'Could not delete your account');
+    } catch (_) {
+      return 'Could not delete your account';
     }
-    await logout();
+    // The account is gone server-side; a local sign-out failure shouldn't
+    // leave the delete dialog stuck
+    try {
+      await logout();
+    } catch (_) {}
     return null;
   }
 

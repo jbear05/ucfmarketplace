@@ -83,6 +83,7 @@ class _ReportSheetState extends State<_ReportSheet> {
       });
       if (mounted) Navigator.pop(context, res.data['message'] as String? ?? 'Report sent');
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _sending = false;
         _error = _errorText(e, 'Could not send the report. Try again.');

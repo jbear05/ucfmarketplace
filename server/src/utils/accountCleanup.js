@@ -62,10 +62,34 @@ const deleteUserAccount = async (userId) => {
   // other participant loses that conversation too — it can't continue
   // without the account on the other side, and it holds the deleted user's
   // messages.
-  const threadIds = await Thread.find({ participants: user._id }).distinct('_id');
+  //
+  // Exception: a completed exchange on someone else's listing is a sale on
+  // that seller's public profile (salesCount counts these threads). Those
+  // threads are kept, emptied, hidden from the other inbox, and stripped of
+  // the deleted user.
+  const threads = await Thread.find({ participants: user._id }).select('_id listing meetup.status').lean();
+  const ownListingIds = new Set(listingIds.map(String));
+  const keptSaleIds = threads
+    .filter((t) => t.meetup?.status === 'completed' && t.listing && !ownListingIds.has(String(t.listing)))
+    .map((t) => t._id);
+  const threadIds = threads.map((t) => t._id);
   if (threadIds.length) {
     await Message.deleteMany({ thread: { $in: threadIds } });
-    await Thread.deleteMany({ _id: { $in: threadIds } });
+    await Thread.deleteMany({ _id: { $in: threadIds, $nin: keptSaleIds } });
+  }
+  if (keptSaleIds.length) {
+    const kept = await Thread.find({ _id: { $in: keptSaleIds } });
+    for (const t of kept) {
+      const others = t.participants.filter((id) => String(id) !== String(user._id));
+      t.participants = others;
+      t.deletedBy    = others;
+      t.blockedBy    = [];
+      t.blockedByUserBlock = [];
+      t.lastMessage  = '';
+      t.meetup.confirmedBy = t.meetup.confirmedBy.filter((id) => String(id) !== String(user._id));
+      if (t.meetup.proposedBy && String(t.meetup.proposedBy) === String(user._id)) t.meetup.proposedBy = undefined;
+      await t.save();
+    }
   }
   // Messages the user sent anywhere else (defensive — should be none left)
   await Message.deleteMany({ sender: user._id });
@@ -76,6 +100,13 @@ const deleteUserAccount = async (userId) => {
   await recomputeRatingSummaries(ratedUserIds.filter((id) => String(id) !== String(user._id)));
 
   // ── Everything else ────────────────────────────────────────────────────────
+  // Favorites this user gave to other people's listings
+  if (user.favorites?.length) {
+    await Listing.updateMany(
+      { _id: { $in: user.favorites }, favoriteCount: { $gt: 0 } },
+      { $inc: { favoriteCount: -1 } }
+    );
+  }
   await SavedSearch.deleteMany({ user: user._id });
   // Reports stay for the moderation record. Ones this user filed keep their
   // complaint with the reporter cleared; ones about this user are closed,
