@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../providers/auth_provider.dart';
@@ -48,6 +49,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(err ?? 'Settings saved')),
     );
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (deleted == true && mounted) {
+      context.go('/');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your account has been deleted')),
+      );
+    }
   }
 
   @override
@@ -104,8 +119,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   : const Text('Save'),
             ),
           ),
+          const SizedBox(height: 36),
+          Text('Account', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
+          const SizedBox(height: 4),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.block_rounded, color: AppTheme.textSecondary),
+            title: Text('Blocked users', style: TextStyle(fontSize: 14, color: AppTheme.textPrimary)),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppTheme.textLight),
+            onTap: () => context.push('/settings/blocked'),
+          ),
+          if (!context.read<AuthProvider>().isAdmin)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.delete_forever_rounded, color: AppTheme.error),
+              title: Text('Delete account', style: TextStyle(fontSize: 14, color: AppTheme.error)),
+              subtitle: Text('Permanently removes your profile, listings and messages',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              onTap: _confirmDeleteAccount,
+            ),
         ],
       ),
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _passwordCtrl = TextEditingController();
+  bool _deleting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _delete() async {
+    if (_passwordCtrl.text.isEmpty) {
+      setState(() => _error = 'Enter your password');
+      return;
+    }
+    setState(() { _deleting = true; _error = null; });
+    final err = await context.read<AuthProvider>().deleteAccount(_passwordCtrl.text);
+    if (!mounted) return;
+    if (err == null) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() { _deleting = false; _error = err; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Delete your account?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This permanently deletes your profile, photos, listings, conversations, '
+            'ratings and saved searches. It cannot be undone.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordCtrl,
+            obscureText: true,
+            enabled: !_deleting,
+            decoration: InputDecoration(labelText: 'Password', errorText: _error),
+            onSubmitted: (_) => _delete(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _deleting ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _deleting ? null : _delete,
+          style: TextButton.styleFrom(foregroundColor: AppTheme.error),
+          child: _deleting
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Delete forever'),
+        ),
+      ],
     );
   }
 }

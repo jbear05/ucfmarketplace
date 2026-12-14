@@ -19,13 +19,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
   Map<String, dynamic>? _stats;
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _listings = [];
+  List<Map<String, dynamic>> _reports = [];
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadAll();
   }
 
@@ -42,11 +43,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
         _api.get('/admin/stats'),
         _api.get('/admin/users', params: {'limit': 100}),
         _api.get('/admin/listings', params: {'limit': 100}),
+        _api.get('/admin/reports', params: {'limit': 100}),
       ]);
       setState(() {
         _stats    = results[0].data['data'];
         _users    = List<Map<String, dynamic>>.from(results[1].data['data']['users']);
         _listings = List<Map<String, dynamic>>.from(results[2].data['data']['listings']);
+        _reports  = List<Map<String, dynamic>>.from(results[3].data['data']['reports']);
       });
     } catch (e) {
       setState(() => _error = 'Failed to load admin data');
@@ -87,6 +90,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
     }
   }
 
+  Future<void> _setReportStatus(Map<String, dynamic> report, String status) async {
+    final previous = report['status'];
+    setState(() => report['status'] = status); // optimistic
+    try {
+      await _api.patch('/admin/reports/${report['_id']}', data: {'status': status});
+    } catch (_) {
+      if (mounted) {
+        setState(() => report['status'] = previous);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to update report')),
+        );
+      }
+    }
+  }
+
   bool _isBoosted(Map<String, dynamic> listing) {
     final until = listing['boostedUntil'];
     if (until == null) return false;
@@ -110,6 +128,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
             Tab(text: 'Overview'),
             Tab(text: 'Users'),
             Tab(text: 'Listings'),
+            Tab(text: 'Reports'),
           ],
         ),
       ),
@@ -126,6 +145,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
                       _OverviewTab(stats: _stats),
                       _UsersTab(users: _users, onToggleBlock: _toggleBlock),
                       _ListingsTab(listings: _listings, isBoosted: _isBoosted, onToggleBoost: _toggleBoost),
+                      _ReportsTab(reports: _reports, onSetStatus: _setReportStatus),
                     ],
                   ),
                 ),
@@ -171,6 +191,11 @@ class _OverviewTab extends StatelessWidget {
         _StatGrid(items: [
           _Stat('Threads', '${chat['threads']}'),
           _Stat('Messages', '${chat['messages']}'),
+        ]),
+        const SizedBox(height: 24),
+        const _SectionLabel('Moderation'),
+        _StatGrid(items: [
+          _Stat('Open Reports', '${(stats!['reports'] as Map<String, dynamic>?)?['open'] ?? 0}'),
         ]),
         const SizedBox(height: 24),
       ],
@@ -371,6 +396,107 @@ class _ListingsTab extends StatelessWidget {
                 onPressed: () => onToggleBoost(l),
                 child: Text(boosted ? 'Remove Boost' : 'Boost',
                     style: TextStyle(color: boosted ? AppTheme.error : AppTheme.primary, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ── Reports ──────────────────────────────────────────────────────────────────
+
+class _ReportsTab extends StatelessWidget {
+  final List<Map<String, dynamic>> reports;
+  final Function(Map<String, dynamic>, String) onSetStatus;
+  const _ReportsTab({required this.reports, required this.onSetStatus});
+
+  @override
+  Widget build(BuildContext context) {
+    if (reports.isEmpty) {
+      return Center(child: Text('No reports', style: TextStyle(color: AppTheme.textSecondary)));
+    }
+    // Open reports first, newest first within each group (server sorts by date)
+    final sorted = [
+      ...reports.where((r) => r['status'] == 'open'),
+      ...reports.where((r) => r['status'] != 'open'),
+    ];
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: sorted.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, i) {
+        final r = sorted[i];
+        final isOpen    = r['status'] == 'open';
+        final isListing = r['targetType'] == 'listing';
+        final reporter  = r['reporter'] as Map<String, dynamic>?;
+        final reported  = r['reportedUser'] as Map<String, dynamic>?;
+        final listing   = r['listing'] as Map<String, dynamic>?;
+        final snapshot  = r['listingSnapshot'] as Map<String, dynamic>?;
+        final created   = DateTime.tryParse(r['createdAt'] ?? '');
+        final target = isListing
+            ? 'Listing: ${listing?['title'] ?? snapshot?['title'] ?? '(deleted)'}'
+            : 'User: ${reported?['name'] ?? '(deleted)'}';
+        final statusColor = isOpen
+            ? AppTheme.warning
+            : r['status'] == 'resolved' ? AppTheme.success : AppTheme.textLight;
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: isOpen ? AppTheme.warning.withValues(alpha: 0.5) : AppTheme.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(isListing ? Icons.sell_outlined : Icons.person_outline_rounded,
+                    size: 16, color: AppTheme.textSecondary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(target,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                      overflow: TextOverflow.ellipsis),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(6)),
+                  child: Text((r['status'] ?? '').toString().toUpperCase(),
+                      style: TextStyle(fontSize: 10, color: statusColor, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              Text(r['reason'] ?? '', style: TextStyle(fontSize: 13, color: AppTheme.error, fontWeight: FontWeight.w600)),
+              if ((r['details'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(r['details'], style: TextStyle(fontSize: 13, color: AppTheme.textPrimary)),
+              ],
+              const SizedBox(height: 6),
+              if (isListing && reported != null)
+                Text('Seller: ${reported['name']} (${reported['email']})',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              if (!isListing && reported != null)
+                Text(reported['email'] ?? '', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              Text(
+                'Reported by ${reporter?['name'] ?? '(deleted)'}'
+                '${created != null ? ' · ${DateFormat('MMM d, h:mm a').format(created.toLocal())}' : ''}',
+                style: TextStyle(fontSize: 11, color: AppTheme.textLight),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: isOpen
+                    ? [
+                        TextButton(onPressed: () => onSetStatus(r, 'dismissed'), child: const Text('Dismiss')),
+                        const SizedBox(width: 4),
+                        TextButton(onPressed: () => onSetStatus(r, 'resolved'), child: const Text('Mark resolved')),
+                      ]
+                    : [
+                        TextButton(onPressed: () => onSetStatus(r, 'open'), child: const Text('Reopen')),
+                      ],
               ),
             ],
           ),

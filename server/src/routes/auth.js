@@ -13,6 +13,7 @@ const {
   showResetPasswordForm,
   resetPassword,
   resendVerification,
+  deleteMe,
 } = require('../controllers/authController');
 
 const { protect } = require('../middleware/auth');
@@ -23,6 +24,7 @@ const {
   loginRules,
   forgotPasswordRules,
   resetPasswordRules,
+  deleteAccountRules,
   validate,
 } = require('../middleware/validate');
 
@@ -38,6 +40,7 @@ router.post('/resend-verification',  forgotPasswordRules, validate, resendVerifi
 // Protected routes
 router.get('/me',  protect, getMe);
 router.put('/me',  protect, updateMeRules, validate, updateMe);
+router.delete('/me', protect, deleteAccountRules, validate, deleteMe);
 router.post('/me/avatar',            protect, uploadAvatar.single('avatar'), uploadMyAvatar);
 router.post('/me/photo-prompt-seen', protect, markPhotoPromptSeen);
 

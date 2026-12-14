@@ -184,6 +184,19 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Permanently deletes the signed-in account (password required), then
+  /// signs out. Returns an error message, or null on success.
+  Future<String?> deleteAccount(String password) async {
+    if (_user == null) return 'Not logged in';
+    try {
+      await _api.delete('/auth/me', data: {'password': password});
+    } on DioException catch (e) {
+      return _extractError(e, 'Could not delete your account');
+    }
+    await logout();
+    return null;
+  }
+
   Future<void> logout() async {
     await _api.clearToken();
     _user = null;

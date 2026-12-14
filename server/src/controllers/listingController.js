@@ -28,6 +28,8 @@ const getListings = async (req, res) => {
     const { page = 1, limit = 12, sortBy, lat, lng } = req.query;
 
     const filter = buildListingFilter(req.query);
+    // Hide listings from users the signed-in user has blocked
+    if (req.user?.blockedUsers?.length) filter.owner = { $nin: req.user.blockedUsers };
     const skip   = (parseInt(page) - 1) * parseInt(limit);
     const total  = await Listing.countDocuments(filter);
 
@@ -378,6 +380,7 @@ const getMapPins = async (req, res) => {
 
     if (category) filter.category = category;
     if (campus)   filter.campus   = campus;
+    if (req.user?.blockedUsers?.length) filter.owner = { $nin: req.user.blockedUsers };
 
     const pins = await Listing.find(filter)
       .select('_id title price coordinates status images category campus isAiGenerated')

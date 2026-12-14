@@ -1,10 +1,12 @@
 const express = require('express');
 const router  = express.Router();
 const { protect, adminOnly } = require('../middleware/auth');
+const { reportStatusRules, validate } = require('../middleware/validate');
 const {
   getUsers, updateUser, deleteUser,
   getAllListings, reactivateListing, adminDeleteListing, toggleBoost,
   getAllThreads,
+  getReports, updateReport,
   getStats,
 } = require('../controllers/adminController');
 
@@ -26,5 +28,9 @@ router.delete('/listings/:id',          adminDeleteListing);
 
 // Threads (moderation)
 router.get('/threads',                  getAllThreads);
+
+// Reports (moderation)
+router.get(  '/reports',               getReports);
+router.patch('/reports/:id',           reportStatusRules, validate, updateReport);
 
 module.exports = router;
