@@ -239,20 +239,17 @@ describe('password reset', () => {
     expect(res.status).toBe(400);
   });
 
-  // Known bug, being fixed in the server security PR: the reset form puts
-  // the token from the URL into the page without escaping it.
-  // Enable once that PR merges.
-  it.skip('escapes the token in the reset form page (XSS)', async () => {
+  // Regression test: the reset form used to put the URL token into the
+  // page without escaping it.
+  it('escapes the token in the reset form page (XSS)', async () => {
     const payload = '"><img src=x onerror=alert(1)>';
     const res = await request(app).get(`/api/auth/reset-password/${encodeURIComponent(payload)}`);
     expect(res.status).toBe(200);
     expect(res.text).not.toContain('<img src=x onerror=alert(1)>');
   });
 
-  // Known gap, being fixed in the server security PR: logins can't be
-  // revoked, so a token issued before a password reset keeps working.
-  // Enable once that PR merges.
-  it.skip('invalidates existing login tokens after a password reset', async () => {
+  // Regression test: a token issued before a password reset used to keep working.
+  it('invalidates existing login tokens after a password reset', async () => {
     const { token } = await createUser({ email: 'revoke@ucf.edu' });
     await request(app).post('/api/auth/forgot-password').send({ email: 'revoke@ucf.edu' });
     const resetToken = sendPasswordResetEmail.mock.calls[0][2];

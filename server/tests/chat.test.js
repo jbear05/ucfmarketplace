@@ -179,8 +179,7 @@ describe('real-time messages (Socket.io)', () => {
     server.close(done);
   });
 
-  // Sends both the token and the userId, so this works with today's
-  // handshake (userId) and with the token-based one from the security PR.
+  // The server authenticates the handshake by token; userId is extra.
   const connect = (authPayload) =>
     new Promise((resolve, reject) => {
       const socket = ioClient(`http://localhost:${port}`, {
@@ -222,10 +221,9 @@ describe('real-time messages (Socket.io)', () => {
     expect(payload.message.body).toBe('Still for sale?');
   });
 
-  // Known bug, being fixed in the server security PR: the server trusts the
-  // userId a client claims in the handshake, so anyone can listen to anyone's
-  // messages. Enable once that PR merges.
-  it.skip("won't deliver someone else's messages to a client that only claims their userId", async () => {
+  // Regression test: the server used to trust the userId a client claimed in
+  // the handshake, so anyone could listen to anyone's messages.
+  it("won't deliver someone else's messages to a client that only claims their userId", async () => {
     const { user: seller } = await createUser();
     const { user: buyer, token: buyerToken } = await createUser();
     const thread = await createThread(await createListing(seller), buyer);

@@ -271,8 +271,9 @@ npm run dev
 cd server
 npm test   # Jest + supertest against an in-memory MongoDB, no .env needed
 ```
-Email and Cloudinary are mocked, so tests never send mail or upload images. Tests for known
-security bugs are written but skipped (`it.skip`, each with a note) until the fixes land.
+Email and Cloudinary are mocked, so tests never send mail or upload images. Regression tests
+cover the fixed security bugs (socket auth, photo deletion, email exposure, error leaks, token
+revocation, reset-form escaping).
 CI (`.github/workflows/ci.yml`) runs these plus `flutter analyze` and `flutter test` on every
 pull request.
 

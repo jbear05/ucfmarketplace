@@ -121,16 +121,13 @@ describe('GET /api/listings/:id', () => {
     expect((await request(app).get(`/api/listings/${listing._id}`).set(auth(ownerToken))).status).toBe(200);
   });
 
-  // Known bug, part of the error-handling fix in the server security PR:
-  // a malformed id currently returns 500 with the raw Mongoose cast error.
-  // Enable once that PR merges.
-  it.skip('returns 400 for a malformed id', async () => {
+  // Regression test: a malformed id used to return 500 with the raw cast error.
+  it('returns 400 for a malformed id', async () => {
     expect((await request(app).get('/api/listings/not-an-id')).status).toBe(400);
   });
 
-  // Known bug, being fixed in the server security PR: the listing detail
-  // response includes the seller's email address. Enable once that PR merges.
-  it.skip('does not expose the seller email', async () => {
+  // Regression test: the listing detail used to include the seller's email.
+  it('does not expose the seller email', async () => {
     const { user } = await createUser();
     const listing = await createListing(user);
     const res = await request(app).get(`/api/listings/${listing._id}`);
@@ -234,10 +231,9 @@ describe('editing and deleting', () => {
     expect(cloudinary.uploader.destroy).not.toHaveBeenCalled();
   });
 
-  // Known bug, being fixed in the server security PR: deleteImage destroys
-  // whatever imageUrl it is given, so a seller can delete the photos of
-  // someone else's listing through their own. Enable once that PR merges.
-  it.skip("will not delete an image that isn't on this listing", async () => {
+  // Regression test: deleteImage used to destroy whatever imageUrl it was
+  // given, so a seller could delete photos on someone else's listing.
+  it("will not delete an image that isn't on this listing", async () => {
     const { user: victim } = await createUser();
     const victimListing = await createListing(victim, { images: [IMG('victim')] });
 
@@ -274,9 +270,8 @@ describe('favorites', () => {
 });
 
 describe('error responses', () => {
-  // Known bug, being fixed in the server security PR: unexpected errors send
-  // the raw internal error message to the client. Enable once that PR merges.
-  it.skip('do not leak internal error details', async () => {
+  // Regression test: unexpected errors used to send the raw message to clients.
+  it('do not leak internal error details', async () => {
     const spy = jest.spyOn(Listing, 'countDocuments').mockRejectedValueOnce(
       new Error('connect ECONNREFUSED 10.0.0.5:27017 secret-db-host')
     );

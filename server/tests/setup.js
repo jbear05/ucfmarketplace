@@ -43,7 +43,10 @@ let mongo;
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
-  await mongoose.connect(mongo.getUri());
+  // MongoDB driver 7.6+ loads `os` with a dynamic import, which Jest rejects
+  // ("Missing required sub-document 'driver'"). Hand it the module directly.
+  // Upstream: NODE-7832, typegoose/mongodb-memory-server#1026.
+  await mongoose.connect(mongo.getUri(), { runtimeAdapters: { os: require('os') } });
   // Build indexes (unique email, 2dsphere for "closest" sort, etc.)
   await Promise.all(Object.values(mongoose.models).map((m) => m.syncIndexes()));
 });
