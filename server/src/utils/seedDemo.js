@@ -77,6 +77,11 @@ const USERS = [
 ];
 
 const seed = async () => {
+  // Demo accounts share a published password — never create them in production
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    console.error('Refusing to seed demo accounts with NODE_ENV=production.');
+    process.exit(1);
+  }
   await mongoose.connect(process.env.MONGODB_URI);
   console.log('Connected — seeding demo data...\n');
 
