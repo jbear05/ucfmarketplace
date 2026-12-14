@@ -56,6 +56,10 @@ const updateUser = async (req, res) => {
     if (isEmailConfirmed   !== undefined) user.isEmailConfirmed   = isEmailConfirmed;
 
     await user.save();
+
+    // A suspended user loses live chat immediately, not just on the next request
+    if (user.isBlocked) req.app.get('io')?.in(`user:${user._id}`).disconnectSockets(true);
+
     return successResponse(res, { user: user.toPublicProfile() }, 'User updated');
   } catch (err) {
     return errorResponse(res, err.message);
