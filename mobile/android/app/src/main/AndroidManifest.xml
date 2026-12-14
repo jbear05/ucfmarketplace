@@ -3,9 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Location for the "Closest to Me" listing sort -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!-- For image picker -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+    <!-- No storage permission: image_picker uses the system photo picker,
+         which needs none, and Play rejects broad storage access. -->
 
     <application
         android:usesCleartextTraffic="true"
@@ -39,4 +38,12 @@
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
+    <!-- Android 11+ package visibility: lets url_launcher open map and
+         calendar links in the browser or Maps app. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+    </queries>
 </manifest>
