@@ -133,12 +133,12 @@ const userSchema = new mongoose.Schema(
 
 
 // ── Pre-save hook: hash password before saving ────────────────────────────────
-userSchema.pre('save', async function (next) {
+// (Mongoose 9 no longer passes next() to pre hooks — async function instead)
+userSchema.pre('save', async function () {
   // Only hash if password field was modified (avoids re-hashing on other updates)
-  if (!this.isModified('passwordHash')) return next();
+  if (!this.isModified('passwordHash')) return;
   const salt       = await bcrypt.genSalt(12);
   this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
-  next();
 });
 
 // ── Instance method: compare password ────────────────────────────────────────
