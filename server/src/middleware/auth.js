@@ -27,6 +27,11 @@ const userFromToken = async (token) => {
   );
 
   if (!user) return { error: 'User no longer exists', status: 401 };
+
+  // Tokens issued before the last password reset are revoked
+  if ((decoded.v ?? 0) !== (user.tokenVersion ?? 0)) {
+    return { error: 'Session expired — please log in again', status: 401 };
+  }
   if (user.isBlocked) return { error: 'Your account has been suspended', status: 403 };
   if (!user.isEmailConfirmed) {
     return { error: 'Please verify your email before continuing', status: 403 };
@@ -86,7 +91,8 @@ const optionalAuth = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user    = await User.findById(decoded.id);
-    if (user && !user.isBlocked) req.user = user;
+    const current = (decoded.v ?? 0) === (user?.tokenVersion ?? 0);
+    if (user && !user.isBlocked && current) req.user = user;
   } catch {
     // Invalid token — treat as guest, don't throw
   }
@@ -94,10 +100,11 @@ const optionalAuth = async (req, res, next) => {
 };
 
 /**
- * generateToken — creates a signed JWT for a user ID.
+ * generateToken — creates a signed JWT for a user. Pass the user document so
+ * the token carries its tokenVersion (see User.tokenVersion).
  */
-const generateToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, {
+const generateToken = (user) =>
+  jwt.sign({ id: user._id, v: user.tokenVersion ?? 0 }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
 
