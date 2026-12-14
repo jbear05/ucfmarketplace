@@ -16,9 +16,11 @@ const successResponse = (res, data, message = 'Success', statusCode = 200) => {
 
 const errorResponse = (res, message = 'Server error', statusCode = 500, errors = null) => {
   // Controllers pass err.message straight through on unexpected failures —
-  // in production, never send internal error details (DB, Cloudinary, etc.)
-  // to clients. Log them instead.
-  if (statusCode >= 500 && process.env.NODE_ENV === 'production') {
+  // outside development, never send internal error details (DB, Cloudinary,
+  // etc.) to clients. Log them instead.
+  // Details are only shown in local development (NODE_ENV unset or 'development').
+  const showDetails = !process.env.NODE_ENV || process.env.NODE_ENV === 'development';
+  if (statusCode >= 500 && !showDetails) {
     if (message !== 'Server error') console.error(`[ERROR ${statusCode}]`, message);
     message = 'Server error';
     errors  = null;
