@@ -14,10 +14,10 @@ const REPORT_REASONS = [
 // dashboard. Required by the App Store / Play UGC rules alongside blocking.
 const reportSchema = new mongoose.Schema(
   {
+    // Null once the reporter deletes their account — the report itself stays
     reporter: {
-      type:     mongoose.Schema.Types.ObjectId,
-      ref:      'User',
-      required: true,
+      type: mongoose.Schema.Types.ObjectId,
+      ref:  'User',
     },
     targetType: {
       type:     String,
@@ -30,10 +30,10 @@ const reportSchema = new mongoose.Schema(
       ref:  'Listing',
     },
     // The user being reported — for a listing report, its owner
+    // Null once the reported user deletes their account
     reportedUser: {
-      type:     mongoose.Schema.Types.ObjectId,
-      ref:      'User',
-      required: true,
+      type: mongoose.Schema.Types.ObjectId,
+      ref:  'User',
     },
     // Snapshot so the admin can still see what was reported after a delete
     listingSnapshot: {

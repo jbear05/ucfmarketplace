@@ -77,9 +77,11 @@ const blockUser = async (req, res) => {
     }
 
     await User.updateOne({ _id: req.user._id }, { $addToSet: { blockedUsers: target._id } });
+    // Only threads I hadn't already blocked by hand are marked as coming
+    // from this user block, so unblocking can undo exactly those
     await Thread.updateMany(
-      { participants: { $all: [req.user._id, target._id] } },
-      { $addToSet: { blockedBy: req.user._id } }
+      { participants: { $all: [req.user._id, target._id] }, blockedBy: { $ne: req.user._id } },
+      { $addToSet: { blockedBy: req.user._id, blockedByUserBlock: req.user._id } }
     );
 
     return successResponse(res, { blocked: true }, 'User blocked');
@@ -96,8 +98,8 @@ const unblockUser = async (req, res) => {
     }
     await User.updateOne({ _id: req.user._id }, { $pull: { blockedUsers: req.params.id } });
     await Thread.updateMany(
-      { participants: { $all: [req.user._id, req.params.id] } },
-      { $pull: { blockedBy: req.user._id } }
+      { participants: { $all: [req.user._id, req.params.id] }, blockedByUserBlock: req.user._id },
+      { $pull: { blockedBy: req.user._id, blockedByUserBlock: req.user._id } }
     );
     return successResponse(res, { blocked: false }, 'User unblocked');
   } catch (err) {

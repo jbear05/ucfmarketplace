@@ -241,6 +241,12 @@ const blockThread = async (req, res) => {
 
     const alreadyBlocked = thread.blockedBy.map(String).includes(String(req.user._id));
     if (alreadyBlocked) {
+      // A conversation blocked because I blocked the other user stays
+      // blocked until I unblock that user
+      const other = thread.participants.find((id) => String(id) !== String(req.user._id));
+      if (other && (req.user.blockedUsers || []).map(String).includes(String(other))) {
+        return errorResponse(res, 'You blocked this user. Unblock them in Settings first.', 400);
+      }
       // Unblock
       thread.blockedBy = thread.blockedBy.filter(
         (id) => String(id) !== String(req.user._id)

@@ -30,8 +30,9 @@ const recomputeRatingSummaries = async (userIds) => {
 /**
  * Permanently deletes a user and everything that belongs to them:
  * listings (and their Cloudinary images), avatar, conversations and their
- * messages, ratings given and received, saved searches, reports they filed,
- * and references other users hold to them (favorites, block lists).
+ * messages, ratings given and received, saved searches, and references other
+ * users hold to them (favorites, block lists). Reports filed by or about the
+ * user are kept for moderation, with the user's id cleared.
  *
  * Used by both in-app self-deletion (DELETE /api/auth/me) and admin delete
  * (DELETE /api/admin/users/:id) so the two can never drift apart.
@@ -40,12 +41,13 @@ const deleteUserAccount = async (userId) => {
   const user = await User.findById(userId);
   if (!user) return false;
 
-  // ── Listings + images ──────────────────────────────────────────────────────
+  // ── Listings ───────────────────────────────────────────────────────────────
+  // Image URLs are collected now but destroyed last: database rows go first,
+  // so a failure part-way never leaves a live account with broken photos.
   const listings   = await Listing.find({ owner: user._id }).select('_id images').lean();
   const listingIds = listings.map((l) => l._id);
   const imageUrls  = listings.flatMap((l) => l.images || []);
   if (user.avatarUrl) imageUrls.push(user.avatarUrl);
-  await destroyImages(imageUrls);
 
   if (listingIds.length) {
     await User.updateMany(
@@ -75,16 +77,25 @@ const deleteUserAccount = async (userId) => {
 
   // ── Everything else ────────────────────────────────────────────────────────
   await SavedSearch.deleteMany({ user: user._id });
-  await Report.deleteMany({ reporter: user._id });
-  // Reports about this user or their listings stay for the moderation record,
-  // but are closed since there's nothing left to act on.
+  // Reports stay for the moderation record. Ones this user filed keep their
+  // complaint with the reporter cleared; ones about this user are closed,
+  // since there's nothing left to act on.
+  await Report.updateMany({ reporter: user._id }, { $unset: { reporter: 1 } });
   await Report.updateMany(
     { reportedUser: user._id, status: 'open' },
-    { status: 'resolved', adminNote: 'Account deleted', resolvedAt: new Date() }
+    { status: 'dismissed', adminNote: 'Account deleted', resolvedAt: new Date() }
   );
+  await Report.updateMany({ reportedUser: user._id }, { $unset: { reportedUser: 1 } });
   await User.updateMany({ blockedUsers: user._id }, { $pull: { blockedUsers: user._id } });
+  await Thread.updateMany(
+    { $or: [{ blockedBy: user._id }, { blockedByUserBlock: user._id }] },
+    { $pull: { blockedBy: user._id, blockedByUserBlock: user._id } }
+  );
 
   await user.deleteOne();
+
+  // Best-effort, after everything else succeeded
+  await destroyImages(imageUrls);
   return true;
 };
 

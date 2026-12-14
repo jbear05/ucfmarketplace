@@ -172,7 +172,11 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                               userId: listing.owner!.id, name: listing.owner!.name);
                           if (blocked && context.mounted) {
                             context.read<ListingsProvider>().fetchListings(reset: true);
-                            context.pop();
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/');
+                            }
                           }
                         }
                       },

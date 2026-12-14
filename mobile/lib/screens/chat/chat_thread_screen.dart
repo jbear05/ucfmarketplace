@@ -255,7 +255,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               }
               if (val == 'block_user') {
                 final blocked = await confirmBlockUser(context, userId: other.id, name: other.name);
-                if (blocked) chat.fetchThreads();
+                if (blocked) await chat.fetchThreads(); // picks up the thread's blocked state
                 return;
               }
               if (val == 'meetup') {
@@ -320,7 +320,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                   Text(isBlocked ? 'Unblock conversation' : 'Block conversation'),
                 ]),
               ),
-              if (other.id.isNotEmpty && other.id != userId) ...[
+              // Not in the Contact Admin support thread (no listing)
+              if (liveThread.listingSnapshot != null && other.id.isNotEmpty && other.id != userId) ...[
                 PopupMenuItem(
                   value: 'report',
                   child: Row(children: [

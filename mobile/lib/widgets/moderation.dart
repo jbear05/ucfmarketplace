@@ -164,8 +164,8 @@ Future<bool> confirmBlockUser(BuildContext context, {required String userId, req
     builder: (ctx) => AlertDialog(
       title: Text('Block $name?'),
       content: const Text(
-        "You won't see their listings, and neither of you can message the other. "
-        'You can unblock them later in Settings.',
+        "Their listings won't show up when you browse or on the map, and neither of you "
+        'can message the other. You can unblock them later in Settings.',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),

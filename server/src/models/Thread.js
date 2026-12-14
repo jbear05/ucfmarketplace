@@ -31,6 +31,16 @@ const threadSchema = new mongoose.Schema(
       },
     ],
 
+    // The subset of blockedBy that was added by a user-level block
+    // (POST /api/users/:id/block), so unblocking the user only lifts those
+    // and leaves conversations the user had blocked by hand alone
+    blockedByUserBlock: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref:  'User',
+      },
+    ],
+
     // Soft delete per user — both must delete for thread to be truly gone
     deletedBy: [
       {

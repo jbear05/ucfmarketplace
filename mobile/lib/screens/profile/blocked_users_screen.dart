@@ -28,8 +28,10 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final res = await ApiService().get('/users/me/blocked');
+      if (!mounted) return;
       setState(() => _users = List<Map<String, dynamic>>.from(res.data['data']['users']));
     } catch (_) {
+      if (!mounted) return;
       setState(() => _error = 'Could not load blocked users');
     } finally {
       if (mounted) setState(() => _loading = false);

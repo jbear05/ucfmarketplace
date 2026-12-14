@@ -495,7 +495,9 @@ class _ReportsTab extends StatelessWidget {
                         TextButton(onPressed: () => onSetStatus(r, 'resolved'), child: const Text('Mark resolved')),
                       ]
                     : [
-                        TextButton(onPressed: () => onSetStatus(r, 'open'), child: const Text('Reopen')),
+                        // Nothing to reopen once the reported account is gone
+                        if (reported != null)
+                          TextButton(onPressed: () => onSetStatus(r, 'open'), child: const Text('Reopen')),
                       ],
               ),
             ],
