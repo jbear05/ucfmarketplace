@@ -1,8 +1,8 @@
 /**
- * A client that sends its images and then hangs up before the request ends
- * must not leave them in Cloudinary, nor get them back from its daily budget.
- * Runs the real multer and storage engine; only the Cloudinary SDK calls are
- * faked.
+ * Upload behavior that only shows with the real multer and storage engine;
+ * only the Cloudinary SDK calls are faked. A client that hangs up before the
+ * request ends must not leave images in Cloudinary, nor get them back from its
+ * daily budget.
  */
 jest.unmock('../src/config/cloudinary');
 
@@ -93,4 +93,22 @@ it('keeps the images of a hung request counted against the daily budget', async 
   for (let i = 0; i < 10; i++) await hangUp(token, 10);
   const res = await request(app).post('/api/listings').set(auth(token)).field('title', 'One more');
   expect(res.status).toBe(429);
+});
+
+it('keeps the whole reservation of a request whose body never fully arrived', async () => {
+  // Uploads still in flight at the hang-up can finish, and be deleted, before
+  // the answer, so what is left in req.files undercounts what was uploaded
+  const { token } = await createUser();
+  for (let i = 0; i < 10; i++) await hangUp(token, 1);
+  const res = await request(app).post('/api/listings').set(auth(token)).field('title', 'One more');
+  expect(res.status).toBe(429);
+});
+
+it('rejects bracketed field names before req.body is built', async () => {
+  // `title[99999999]` would otherwise become an array that long, and the
+  // validators would block the server walking it
+  const { token } = await createUser();
+  const res = await request(app).post('/api/listings').set(auth(token)).field('title[1000000]', 'Desk');
+  expect(res.status).toBe(400);
+  expect(res.body.message).toMatch(/^Upload rejected/);
 });

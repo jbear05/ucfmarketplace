@@ -29,8 +29,10 @@ const avatarStorage = new CloudinaryStorage({
 });
 
 // Text fields arrive in the same multipart body and are held in memory, so
-// they're capped too (a description is at most 2,000 characters)
-const fieldLimits = { fields: 20, fieldSize: 16 * 1024 };
+// they're capped too (a description is at most 2,000 characters). The app
+// sends plain field names; a bracketed one like `title[99999999]` would build
+// an array that long in req.body, so brackets are refused.
+const fieldLimits = { fields: 20, fieldSize: 16 * 1024, fieldNestingDepth: 0 };
 
 const uploadListingImages = multer({
   storage: listingStorage,

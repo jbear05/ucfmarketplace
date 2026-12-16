@@ -49,9 +49,11 @@ const discardUploadsOnError = (req, res, next) => {
   res.end = function endAndDiscard(...args) {
     res.end = end;
     const files = filesOf(req);
-    // Give back what wasn't stored; stored images stay counted even if deleted again
+    // Give back what wasn't stored; stored images stay counted even if deleted
+    // again. If the body never fully arrived (the client hung up), uploads still
+    // in flight may have finished and left req.files already, so keep it all.
     const reservation = res.locals.uploadReservation;
-    if (reservation) reservation.today.count -= Math.max(0, reservation.reserved - files.length);
+    if (reservation && req.complete) reservation.today.count -= Math.max(0, reservation.reserved - files.length);
     if (files.length > 0 && res.statusCode >= 400 && !res.locals.uploadsSaved) {
       destroyImages(files.map((f) => f.path));
     }

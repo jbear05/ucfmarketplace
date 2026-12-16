@@ -227,7 +227,7 @@ describe('daily image budget', () => {
   describe('for requests that never finish', () => {
     const [limitUploads, discardUploadsOnError] = guardUploads(10);
     const exchange = (userId, files) => {
-      const req = { user: { _id: userId }, is: () => 'multipart/form-data', files };
+      const req = { user: { _id: userId }, is: () => 'multipart/form-data', files, complete: true };
       const res = Object.assign(new EventEmitter(), {
         statusCode: 200, locals: {}, end: jest.fn(),
         status: jest.fn(function status(code) { this.statusCode = code; return this; }),
