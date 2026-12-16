@@ -7,6 +7,7 @@ const {
   sendPasswordResetEmail,
 } = require('../utils/email');
 const { deleteUserAccount } = require('../utils/accountCleanup');
+const { destroyImages } = require('../utils/cloudinaryAssets');
 const { renderMessagePage, renderResetPasswordForm } = require('../utils/htmlPage');
 
 // Verification/reset links are tapped straight from an email in a browser —
@@ -198,11 +199,16 @@ const updateMe = async (req, res) => {
 const uploadMyAvatar = async (req, res) => {
   try {
     if (!req.file) return errorResponse(res, 'Choose an image to upload', 400);
+    const previous = req.user.avatarUrl;
     const user = await User.findByIdAndUpdate(
       req.user._id,
       { avatarUrl: req.file.path, hasSeenPhotoPrompt: true },
       { returnDocument: 'after' }
     ).populate('favorites');
+    res.locals.uploadsSaved = true;
+
+    // The old photo is no longer shown anywhere; destroyImages never throws
+    if (previous && previous !== req.file.path) await destroyImages([previous]);
     return successResponse(res, { user: user.toPublicProfile() }, 'Profile photo updated');
   } catch (err) {
     return errorResponse(res, err.message);

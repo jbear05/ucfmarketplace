@@ -6,6 +6,8 @@ const { buildListingFilter }                 = require('../utils/listingFilter')
 const { successResponse, errorResponse } = require('../utils/response');
 const { cloudinary }                     = require('../config/cloudinary');
 
+const MAX_LISTING_IMAGES = 10;
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
@@ -163,6 +165,7 @@ const createListing = async (req, res) => {
       coordinates,
       images,
     });
+    res.locals.uploadsSaved = true; // the listing now uses them, even if a later step fails
 
     await listing.populate('owner', 'name isVerifiedStudent ratingAvg ratingCount');
 
@@ -210,10 +213,15 @@ const updateListing = async (req, res) => {
 
     // Handle new images if uploaded
     if (req.files?.length > 0) {
-      listing.images = [...listing.images, ...req.files.map((f) => f.path)];
+      const images = [...listing.images, ...req.files.map((f) => f.path)];
+      if (images.length > MAX_LISTING_IMAGES) {
+        return errorResponse(res, `A listing can have at most ${MAX_LISTING_IMAGES} images — remove some first`, 400);
+      }
+      listing.images = images;
     }
 
     await listing.save();
+    res.locals.uploadsSaved = true;
     return successResponse(res, { listing }, 'Listing updated');
   } catch (err) {
     return errorResponse(res, err.message);
