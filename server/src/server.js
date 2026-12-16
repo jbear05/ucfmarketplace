@@ -8,6 +8,7 @@ const helmet      = require('helmet');
 const morgan      = require('morgan');
 const rateLimit   = require('express-rate-limit');
 const mongoose    = require('mongoose');
+const { emailPerAddressLimiter, signupPerAddressLimiter } = require('./middleware/emailLimits');
 
 const connectDB             = require('./config/db');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
@@ -156,19 +157,10 @@ app.use(
   authLimiter
 );
 
-// Per inbox, from any number of IPs: 3 reset/verification emails per address
-// every 15 minutes, so nobody can flood a student or burn the Resend quota.
-// Not skipped in tests: each test uses its own addresses.
-const emailPerAddressLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max:      3,
-  standardHeaders: true,
-  legacyHeaders:   false,
-  skip:         (req) => typeof req.body?.email !== 'string',
-  keyGenerator: (req) => req.body.email.trim().toLowerCase(),
-  message:  { success: false, message: 'Too many emails requested for this address — try again in 15 minutes' },
-});
+// Per inbox, from any number of IPs, so nobody can flood a student or burn
+// the Resend quota (see middleware/emailLimits.js)
 app.use(['/api/auth/forgot-password', '/api/auth/resend-verification'], emailPerAddressLimiter);
+app.use('/api/auth/register', signupPerAddressLimiter);
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',         authRoutes);

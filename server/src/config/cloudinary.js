@@ -28,9 +28,13 @@ const avatarStorage = new CloudinaryStorage({
   },
 });
 
+// Text fields arrive in the same multipart body and are held in memory, so
+// they're capped too (a description is at most 2,000 characters)
+const fieldLimits = { fields: 20, fieldSize: 16 * 1024 };
+
 const uploadListingImages = multer({
   storage: listingStorage,
-  limits:  { fileSize: 5 * 1024 * 1024 }, // 5MB per image
+  limits:  { fileSize: 5 * 1024 * 1024, files: 10, parts: 30, ...fieldLimits }, // 5MB per image
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);
@@ -42,7 +46,7 @@ const uploadListingImages = multer({
 
 const uploadAvatar = multer({
   storage: avatarStorage,
-  limits:  { fileSize: 5 * 1024 * 1024 },
+  limits:  { fileSize: 5 * 1024 * 1024, files: 1, parts: 21, ...fieldLimits },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);

@@ -29,6 +29,7 @@ const registerRules = [
     .notEmpty().withMessage('Name is required')
     .isLength({ max: 60 }).withMessage('Name cannot exceed 60 characters'),
   body('email')
+    .isString().withMessage('Enter a valid email address').bail()
     .trim()
     .notEmpty().withMessage('Email is required')
     .isEmail().withMessage('Enter a valid email address')
@@ -57,12 +58,14 @@ const updateMeRules = [
 ];
 
 const loginRules = [
-  body('email').trim().isEmail().withMessage('Enter a valid email').normalizeEmail(),
+  body('email').isString().withMessage('Enter a valid email').bail().trim().isEmail().withMessage('Enter a valid email').normalizeEmail(),
   body('password').notEmpty().withMessage('Password is required'),
 ];
 
+// isString first: an array of addresses would otherwise pass item by item and
+// become a Mongo $in, mailing one account's link to extra addresses
 const forgotPasswordRules = [
-  body('email').trim().isEmail().withMessage('Enter a valid email').normalizeEmail(),
+  body('email').isString().withMessage('Enter a valid email').bail().trim().isEmail().withMessage('Enter a valid email').normalizeEmail(),
 ];
 
 const resetPasswordRules = [

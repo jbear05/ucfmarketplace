@@ -53,7 +53,7 @@ const register = async (req, res) => {
 
     // Send verification email (don't block response on failure)
     try {
-      await sendVerificationEmail(email, name, emailConfirmToken);
+      await sendVerificationEmail(user.email, name, emailConfirmToken);
     } catch (emailErr) {
       console.error('Verification email failed:', emailErr.message);
       // Don't fail registration if email fails — log and continue
@@ -199,16 +199,18 @@ const updateMe = async (req, res) => {
 const uploadMyAvatar = async (req, res) => {
   try {
     if (!req.file) return errorResponse(res, 'Choose an image to upload', 400);
-    const previous = req.user.avatarUrl;
-    const user = await User.findByIdAndUpdate(
+    // The document as it was before this update tells us the photo being replaced
+    const before = await User.findByIdAndUpdate(
       req.user._id,
       { avatarUrl: req.file.path, hasSeenPhotoPrompt: true },
-      { returnDocument: 'after' }
-    ).populate('favorites');
+      { returnDocument: 'before', projection: { avatarUrl: 1 } }
+    );
     res.locals.uploadsSaved = true;
 
     // The old photo is no longer shown anywhere; destroyImages never throws
-    if (previous && previous !== req.file.path) await destroyImages([previous]);
+    if (before?.avatarUrl && before.avatarUrl !== req.file.path) destroyImages([before.avatarUrl]);
+
+    const user = await User.findById(req.user._id).populate('favorites');
     return successResponse(res, { user: user.toPublicProfile() }, 'Profile photo updated');
   } catch (err) {
     return errorResponse(res, err.message);
@@ -248,7 +250,7 @@ const forgotPassword = async (req, res) => {
     await user.save();
 
     try {
-      await sendPasswordResetEmail(email, user.name, resetToken);
+      await sendPasswordResetEmail(user.email, user.name, resetToken);
     } catch (emailErr) {
       console.error('Reset email failed:', emailErr.message);
     }
@@ -331,7 +333,7 @@ const resendVerification = async (req, res) => {
     await user.save();
 
     try {
-      await sendVerificationEmail(email, user.name, user.emailConfirmToken);
+      await sendVerificationEmail(user.email, user.name, user.emailConfirmToken);
     } catch (emailErr) {
       console.error('Verification email failed:', emailErr.message);
       return errorResponse(res, 'Could not send the email right now — try again later', 503);

@@ -4,6 +4,7 @@
  * images, a replaced avatar is deleted, uploads are rate limited per user and
  * account emails per address.
  */
+const { EventEmitter } = require('events');
 const request = require('supertest');
 const { app } = require('../src/server');
 const Listing = require('../src/models/Listing');
@@ -11,6 +12,7 @@ const User = require('../src/models/User');
 const { cloudinary } = require('../src/config/cloudinary');
 const { sendPasswordResetEmail, sendVerificationEmail } = require('../src/utils/email');
 const { createUser, createListing, auth } = require('./helpers/factory');
+const { guardUploads } = require('../src/middleware/uploads');
 
 const IMG = (folder, id) => `https://res.cloudinary.com/demo/image/upload/v1/knightmarket/${folder}/${id}.jpg`;
 const LISTING_IMG = (id) => IMG('listings', id);
@@ -55,6 +57,50 @@ describe('uploads from a request that fails', () => {
     expect(res.status).toBe(403);
     await settle();
     expect(destroyed()).toEqual(['knightmarket/listings/intruder']);
+  });
+
+  it('are kept when the listing was saved but a later step failed', async () => {
+    const { token } = await createUser();
+    const populate = jest.spyOn(Listing.prototype, 'populate').mockRejectedValueOnce(new Error('database went away'));
+    const res = await request(app)
+      .post('/api/listings')
+      .set(auth(token))
+      .set('X-Test-Images', LISTING_IMG('saved'))
+      .send(validBody);
+    populate.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(await Listing.countDocuments()).toBe(1);
+    await settle();
+    expect(destroyed()).toEqual([]);
+  });
+
+  // The client can hang up after sending its images and before the handler
+  // answers with an error; the images must still be deleted.
+  describe('when the client hangs up first', () => {
+    const discardUploadsOnError = guardUploads[guardUploads.length - 1];
+    const exchange = () => {
+      const req = { files: [{ path: LISTING_IMG('late') }] };
+      const res = Object.assign(new EventEmitter(), { statusCode: 200, locals: {}, end: jest.fn() });
+      discardUploadsOnError(req, res, () => {});
+      res.emit('close');
+      return res;
+    };
+
+    it('are deleted when the handler then answers with an error', async () => {
+      const res = exchange();
+      res.statusCode = 400;
+      res.end();
+      await settle();
+      expect(destroyed()).toEqual(['knightmarket/listings/late']);
+    });
+
+    it('are kept when the handler then saves them', async () => {
+      const res = exchange();
+      res.end();
+      await settle();
+      expect(destroyed()).toEqual([]);
+    });
   });
 
   it('are kept when the listing is created', async () => {
@@ -121,6 +167,21 @@ describe('POST /api/auth/me/avatar', () => {
     expect(destroyed()).toEqual(['knightmarket/avatars/old']);
   });
 
+  it('never deletes the new avatar once it is saved, even if the reply then fails', async () => {
+    const { user: seller } = await createUser();
+    const favorite = await createListing(seller);
+    const { user, token } = await createUser({ avatarUrl: IMG('avatars', 'old'), favorites: [favorite._id] });
+    // Loading the favorites for the reply fails after the avatar was saved
+    const find = jest.spyOn(Listing, 'find').mockImplementationOnce(() => { throw new Error('database went away'); });
+    const res = await upload(token, IMG('avatars', 'new'));
+    find.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect((await User.findById(user._id)).avatarUrl).toBe(IMG('avatars', 'new'));
+    await settle();
+    expect(destroyed()).not.toContain('knightmarket/avatars/new');
+  });
+
   it('deletes nothing on the first upload', async () => {
     const { token } = await createUser();
     expect((await upload(token, IMG('avatars', 'first'))).status).toBe(200);
@@ -128,16 +189,36 @@ describe('POST /api/auth/me/avatar', () => {
     expect(destroyed()).toEqual([]);
   });
 
-  it('allows 30 uploads an hour per user, then answers 429', async () => {
+  it('allows 30 upload requests a day per user, then answers 429', async () => {
     const { token } = await createUser();
+    // Only multipart requests can carry files, so only they count
+    const multipart = (url) => upload(token, url).field('source', 'camera');
     for (let i = 0; i < 30; i++) {
-      expect((await upload(token, IMG('avatars', `a${i}`))).status).toBe(200);
+      expect((await multipart(IMG('avatars', `a${i}`))).status).toBe(200);
     }
-    expect((await upload(token, IMG('avatars', 'one-too-many'))).status).toBe(429);
+    expect((await multipart(IMG('avatars', 'one-too-many'))).status).toBe(429);
+
+    // A plain JSON request can't upload anything and isn't counted
+    expect((await request(app).post('/api/auth/me/photo-prompt-seen').set(auth(token))).status).toBe(200);
+    expect((await upload(token, IMG('avatars', 'json'))).status).toBe(200);
 
     // Another user is unaffected
     const { token: other } = await createUser();
-    expect((await upload(other, IMG('avatars', 'other'))).status).toBe(200);
+    expect((await upload(other, IMG('avatars', 'other')).field('source', 'camera')).status).toBe(200);
+  });
+});
+
+describe('multipart limits', () => {
+  // The real multer setup (setup.js swaps it for a fake in every other test)
+  const { uploadListingImages, uploadAvatar } = jest.requireActual('../src/config/cloudinary');
+
+  it('cap files, text fields and their size so one request cannot fill memory', () => {
+    expect(uploadListingImages.limits).toEqual(
+      expect.objectContaining({ fileSize: 5 * 1024 * 1024, files: 10, fields: 20, fieldSize: 16 * 1024, parts: 30 })
+    );
+    expect(uploadAvatar.limits).toEqual(
+      expect.objectContaining({ fileSize: 5 * 1024 * 1024, files: 1, fields: 20, fieldSize: 16 * 1024, parts: 21 })
+    );
   });
 });
 
@@ -153,6 +234,21 @@ describe('account emails per address', () => {
 
     await createUser({ email: 'someone-else@ucf.edu' });
     expect((await forgot('someone-else@ucf.edu')).status).toBe(200);
+  });
+
+  it('counts +tag variants of an address as the same inbox', async () => {
+    const forgot = (email) => request(app).post('/api/auth/forgot-password').send({ email });
+    for (let i = 1; i <= 4; i++) await createUser({ email: `inbox+${i}@ucf.edu` });
+
+    for (let i = 1; i <= 3; i++) expect((await forgot(`inbox+${i}@ucf.edu`)).status).toBe(200);
+    expect((await forgot('inbox+4@ucf.edu')).status).toBe(429);
+    expect(sendPasswordResetEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it('keys addresses by inbox: trimmed, lowercased, +tag dropped', () => {
+    const { emailAddressKey } = require('../src/middleware/emailLimits');
+    expect(emailAddressKey({ body: { email: ' Inbox+Spam@UCF.edu ' } })).toBe('inbox@ucf.edu');
+    expect(emailAddressKey({ body: { email: 'inbox@knights.ucf.edu' } })).toBe('inbox@knights.ucf.edu');
   });
 
   it('resend-verification sends at most 3 emails per address in 15 minutes', async () => {
