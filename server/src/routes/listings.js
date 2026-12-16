@@ -21,6 +21,7 @@ const {
 const { protect, optionalAuth }                  = require('../middleware/auth');
 const { listingRules, listingStatusRules, validate } = require('../middleware/validate');
 const { uploadListingImages }                    = require('../config/cloudinary');
+const { guardUploads }                           = require('../middleware/uploads');
 
 // Public (with optional auth to get favorite state)
 router.get('/',      optionalAuth, getListings);
@@ -32,6 +33,7 @@ router.get('/:id',   optionalAuth, getListing);
 router.post(
   '/',
   protect,
+  guardUploads(10),
   uploadListingImages.array('images', 10), // max 10 images
   listingRules,
   validate,
@@ -41,6 +43,7 @@ router.post(
 router.put(
   '/:id',
   protect,
+  guardUploads(10),
   uploadListingImages.array('images', 10),
   listingRules,
   validate,

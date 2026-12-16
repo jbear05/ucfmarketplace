@@ -6,8 +6,9 @@ const { Server }  = require('socket.io');
 const cors        = require('cors');
 const helmet      = require('helmet');
 const morgan      = require('morgan');
-const rateLimit   = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const mongoose    = require('mongoose');
+const { emailPerAddressLimiter, signupPerAddressLimiter } = require('./middleware/emailLimits');
 
 const connectDB             = require('./config/db');
 const { errorHandler, notFound } = require('./middleware/errorHandler');
@@ -155,6 +156,11 @@ app.use(
   ],
   authLimiter
 );
+
+// Per inbox, from any number of IPs, so nobody can flood a student or burn
+// the Resend quota (see middleware/emailLimits.js)
+app.use(['/api/auth/forgot-password', '/api/auth/resend-verification'], emailPerAddressLimiter);
+app.use('/api/auth/register', signupPerAddressLimiter);
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',         authRoutes);

@@ -24,9 +24,10 @@ const errorHandler = (err, req, res, _next) => {
     return errorResponse(res, 'Invalid ID format', 400);
   }
 
-  // Multer file size error
-  if (err.code === 'LIMIT_FILE_SIZE') {
-    return errorResponse(res, 'Image too large — max 5MB per image', 400);
+  // Multer limits: file size, file count, text fields
+  if (err.name === 'MulterError') {
+    const message = err.code === 'LIMIT_FILE_SIZE' ? 'Image too large — max 5MB per image' : `Upload rejected: ${err.message}`;
+    return errorResponse(res, message, 400);
   }
 
   // JWT errors (handled in auth middleware, but just in case)

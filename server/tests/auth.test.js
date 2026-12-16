@@ -263,3 +263,36 @@ describe('password reset', () => {
     expect((await request(app).get('/api/auth/me').set(auth(token))).status).toBe(401);
   });
 });
+
+// A JSON array of addresses passes isEmail item by item and Mongoose turns it
+// into $in, so without a type check a reset link for one account could be
+// emailed to an extra address of the attacker's choosing.
+describe('email must be a single address', () => {
+  const pair = ['victim@ucf.edu', 'outsider@example.com'];
+
+  it('forgot-password rejects an array and sends nothing', async () => {
+    await createUser({ email: 'victim@ucf.edu' });
+    const res = await request(app).post('/api/auth/forgot-password').send({ email: pair });
+    expect(res.status).toBe(400);
+    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  it('resend-verification rejects an array and sends nothing', async () => {
+    await createUser({ email: 'victim@ucf.edu', isEmailConfirmed: false });
+    const res = await request(app).post('/api/auth/resend-verification').send({ email: pair });
+    expect(res.status).toBe(400);
+    expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('login rejects an array', async () => {
+    await createUser({ email: 'victim@ucf.edu' });
+    const res = await request(app).post('/api/auth/login').send({ email: pair, password: 'password123' });
+    expect(res.status).toBe(400);
+  });
+
+  it('register rejects an array', async () => {
+    const res = await signup({ email: ['new1@ucf.edu', 'new2@ucf.edu'] });
+    expect(res.status).toBe(400);
+    expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+});
