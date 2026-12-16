@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 /** The inbox an address delivers to: trimmed, lowercased, without a +tag. */
 const emailAddressKey = (req) => req.body.email.trim().toLowerCase().replace(/\+[^@]*(?=@)/, '');

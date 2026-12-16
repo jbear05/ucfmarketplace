@@ -189,18 +189,18 @@ describe('POST /api/auth/me/avatar', () => {
     expect(destroyed()).toEqual([]);
   });
 
-  it('allows 30 upload requests a day per user, then answers 429', async () => {
-    const { token } = await createUser();
-    // Only multipart requests can carry files, so only they count
+  it('allows 100 images a day per user, then answers 429', async () => {
+    const { user, token } = await createUser();
+    // The budget is checked on multipart requests, the only kind that can carry files
     const multipart = (url) => upload(token, url).field('source', 'camera');
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 100; i++) {
       expect((await multipart(IMG('avatars', `a${i}`))).status).toBe(200);
     }
     expect((await multipart(IMG('avatars', 'one-too-many'))).status).toBe(429);
 
-    // A plain JSON request can't upload anything and isn't counted
-    expect((await request(app).post('/api/auth/me/photo-prompt-seen').set(auth(token))).status).toBe(200);
-    expect((await upload(token, IMG('avatars', 'json'))).status).toBe(200);
+    // Edits that add no images still work
+    const listing = await createListing(user);
+    expect((await request(app).put(`/api/listings/${listing._id}`).set(auth(token)).send(validBody)).status).toBe(200);
 
     // Another user is unaffected
     const { token: other } = await createUser();
@@ -209,6 +209,15 @@ describe('POST /api/auth/me/avatar', () => {
 });
 
 describe('multipart limits', () => {
+  it('answer 400, not 500, when a request goes over them', () => {
+    const { MulterError } = require('multer');
+    const { errorHandler } = require('../src/middleware/errorHandler');
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    errorHandler(new MulterError('LIMIT_PART_COUNT'), { method: 'POST', path: '/api/listings' }, res, () => {});
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
   // The real multer setup (setup.js swaps it for a fake in every other test)
   const { uploadListingImages, uploadAvatar } = jest.requireActual('../src/config/cloudinary');
 
@@ -249,6 +258,25 @@ describe('account emails per address', () => {
     const { emailAddressKey } = require('../src/middleware/emailLimits');
     expect(emailAddressKey({ body: { email: ' Inbox+Spam@UCF.edu ' } })).toBe('inbox@ucf.edu');
     expect(emailAddressKey({ body: { email: 'inbox@knights.ucf.edu' } })).toBe('inbox@knights.ucf.edu');
+  });
+
+  describe('sign-ups', () => {
+    // This limiter is skipped under NODE_ENV=test, so run as production here
+    const env = process.env.NODE_ENV;
+    beforeEach(() => { process.env.NODE_ENV = 'production'; });
+    afterEach(() => { process.env.NODE_ENV = env; });
+
+    const register = (email) =>
+      request(app).post('/api/auth/register').send({ name: 'New Knight', email, password: 'password123', agreedToRules: true });
+
+    it('allow 3 per inbox in 15 minutes, counting +tag variants together; failed sign-ups do not count', async () => {
+      expect((await register('signup+1@ucf.edu')).status).toBe(201);
+      expect((await register('signup+1@ucf.edu')).status).toBe(409); // duplicate, not counted
+      expect((await register('signup+2@ucf.edu')).status).toBe(201);
+      expect((await register('signup+3@ucf.edu')).status).toBe(201);
+      expect((await register('signup+4@ucf.edu')).status).toBe(429);
+      expect(sendVerificationEmail).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('resend-verification sends at most 3 emails per address in 15 minutes', async () => {

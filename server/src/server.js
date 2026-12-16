@@ -6,7 +6,7 @@ const { Server }  = require('socket.io');
 const cors        = require('cors');
 const helmet      = require('helmet');
 const morgan      = require('morgan');
-const rateLimit   = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const mongoose    = require('mongoose');
 const { emailPerAddressLimiter, signupPerAddressLimiter } = require('./middleware/emailLimits');
 
