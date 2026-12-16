@@ -78,7 +78,7 @@ describe('uploads from a request that fails', () => {
   // The client can hang up after sending its images and before the handler
   // answers with an error; the images must still be deleted.
   describe('when the client hangs up first', () => {
-    const discardUploadsOnError = guardUploads[guardUploads.length - 1];
+    const [, discardUploadsOnError] = guardUploads(10);
     const exchange = () => {
       const req = { files: [{ path: LISTING_IMG('late') }] };
       const res = Object.assign(new EventEmitter(), { statusCode: 200, locals: {}, end: jest.fn() });
@@ -189,8 +189,15 @@ describe('POST /api/auth/me/avatar', () => {
     expect(destroyed()).toEqual([]);
   });
 
-  it('allows 100 images a day per user, then answers 429', async () => {
+  it('allows 100 images a day per user, then answers 429; edits without new photos use none of it', async () => {
     const { user, token } = await createUser();
+    const listing = await createListing(user);
+    // The mobile app sends every edit as multipart. Each reserves 10 and gives them back.
+    for (let i = 0; i < 15; i++) {
+      const res = await request(app).put(`/api/listings/${listing._id}`).set(auth(token)).field('title', `Edit ${i}`);
+      expect(res.status).not.toBe(429);
+    }
+
     // The budget is checked on multipart requests, the only kind that can carry files
     const multipart = (url) => upload(token, url).field('source', 'camera');
     for (let i = 0; i < 100; i++) {
@@ -198,13 +205,53 @@ describe('POST /api/auth/me/avatar', () => {
     }
     expect((await multipart(IMG('avatars', 'one-too-many'))).status).toBe(429);
 
-    // Edits that add no images still work
-    const listing = await createListing(user);
-    expect((await request(app).put(`/api/listings/${listing._id}`).set(auth(token)).send(validBody)).status).toBe(200);
-
     // Another user is unaffected
     const { token: other } = await createUser();
     expect((await upload(other, IMG('avatars', 'other')).field('source', 'camera')).status).toBe(200);
+  });
+});
+
+describe('daily image budget', () => {
+  it('reserves before uploading, so requests running at the same time cannot overshoot it', async () => {
+    const { token } = await createUser();
+    const ten = Array.from({ length: 10 }, (_, i) => LISTING_IMG(`burst${i}`)).join(',');
+    const statuses = await Promise.all(
+      Array.from({ length: 11 }, () =>
+        request(app).post('/api/listings').set(auth(token)).set('X-Test-Images', ten).field('title', 'Burst')
+      )
+    ).then((all) => all.map((res) => res.status));
+    expect(statuses.filter((s) => s === 429)).toHaveLength(1);
+  });
+
+  // The budget middleware on its own, with requests that never get a response
+  describe('for requests that never finish', () => {
+    const [limitUploads, discardUploadsOnError] = guardUploads(10);
+    const exchange = (userId, files) => {
+      const req = { user: { _id: userId }, is: () => 'multipart/form-data', files };
+      const res = Object.assign(new EventEmitter(), {
+        statusCode: 200, locals: {}, end: jest.fn(),
+        status: jest.fn(function status(code) { this.statusCode = code; return this; }),
+        json: jest.fn(),
+      });
+      const next = jest.fn();
+      limitUploads(req, res, next);
+      if (next.mock.calls.length > 0) discardUploadsOnError(req, res, () => {});
+      return res;
+    };
+
+    it('counts a hung request at its full reservation', () => {
+      for (let i = 0; i < 10; i++) expect(exchange('hung-user').statusCode).toBe(200);
+      expect(exchange('hung-user').statusCode).toBe(429);
+    });
+
+    it('gives back what a finished request did not use', () => {
+      for (let i = 0; i < 20; i++) {
+        const res = exchange('small-user', [{ path: LISTING_IMG(`s${i}`) }]);
+        expect(res.statusCode).toBe(200);
+        res.end(); // stored 1 of the 10 it reserved
+      }
+      expect(exchange('small-user').statusCode).toBe(200);
+    });
   });
 });
 

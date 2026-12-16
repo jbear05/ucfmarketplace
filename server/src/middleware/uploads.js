@@ -9,12 +9,15 @@ const filesOf = (req) => [...(req.files || []), ...(req.file ? [req.file] : [])]
 
 /**
  * Uploads go straight to Cloudinary, so each user may store 100 images a day.
- * Checked before the upload; a request's images are counted when it responds.
- * Only multipart requests can carry files, so the check skips the rest (the
- * mobile app sends every listing edit as multipart, but those without new
- * photos add nothing to the count). Runs after `protect`.
+ * Before the upload starts, a request reserves the most it can store, so
+ * requests running at the same time can't overshoot the budget and one that
+ * never finishes stays counted; when it responds, what it didn't store is
+ * given back. Only multipart requests can carry files, so the rest skip this
+ * (the mobile app sends edits as multipart; edits without new photos use none
+ * of the budget, but are refused once fewer than maxFiles images are left).
+ * Runs after `protect`.
  */
-const limitUploads = (req, res, next) => {
+const limitUploads = (maxFiles) => (req, res, next) => {
   if (!req.is('multipart/form-data')) return next();
 
   const now = Date.now();
@@ -24,10 +27,11 @@ const limitUploads = (req, res, next) => {
     today = { count: 0, resetAt: now + DAY_MS };
     imagesToday.set(key, today);
   }
-  if (today.count >= IMAGES_PER_DAY) {
+  if (today.count + maxFiles > IMAGES_PER_DAY) {
     return res.status(429).json({ success: false, message: 'Daily photo limit reached — try again tomorrow' });
   }
-  res.locals.uploadBudget = today;
+  today.count += maxFiles;
+  res.locals.uploadReservation = { today, reserved: maxFiles };
   next();
 };
 
@@ -45,8 +49,9 @@ const discardUploadsOnError = (req, res, next) => {
   res.end = function endAndDiscard(...args) {
     res.end = end;
     const files = filesOf(req);
-    // Stored images count against the day's budget even if deleted again
-    if (res.locals.uploadBudget) res.locals.uploadBudget.count += files.length;
+    // Give back what wasn't stored; stored images stay counted even if deleted again
+    const reservation = res.locals.uploadReservation;
+    if (reservation) reservation.today.count -= Math.max(0, reservation.reserved - files.length);
     if (files.length > 0 && res.statusCode >= 400 && !res.locals.uploadsSaved) {
       destroyImages(files.map((f) => f.path));
     }
@@ -55,7 +60,8 @@ const discardUploadsOnError = (req, res, next) => {
   next();
 };
 
-// Put between `protect` and the multer upload middleware
-const guardUploads = [limitUploads, discardUploadsOnError];
+// Put between `protect` and the multer upload middleware; maxFiles is the
+// most files that route's multer accepts
+const guardUploads = (maxFiles) => [limitUploads(maxFiles), discardUploadsOnError];
 
 module.exports = { guardUploads };

@@ -33,7 +33,7 @@ router.get('/:id',   optionalAuth, getListing);
 router.post(
   '/',
   protect,
-  guardUploads,
+  guardUploads(10),
   uploadListingImages.array('images', 10), // max 10 images
   listingRules,
   validate,
@@ -43,7 +43,7 @@ router.post(
 router.put(
   '/:id',
   protect,
-  guardUploads,
+  guardUploads(10),
   uploadListingImages.array('images', 10),
   listingRules,
   validate,

@@ -42,7 +42,7 @@ router.post('/resend-verification',  forgotPasswordRules, validate, resendVerifi
 router.get('/me',  protect, getMe);
 router.put('/me',  protect, updateMeRules, validate, updateMe);
 router.delete('/me', protect, deleteAccountRules, validate, deleteMe);
-router.post('/me/avatar',            protect, guardUploads, uploadAvatar.single('avatar'), uploadMyAvatar);
+router.post('/me/avatar',            protect, guardUploads(1), uploadAvatar.single('avatar'), uploadMyAvatar);
 router.post('/me/photo-prompt-seen', protect, markPhotoPromptSeen);
 
 module.exports = router;
